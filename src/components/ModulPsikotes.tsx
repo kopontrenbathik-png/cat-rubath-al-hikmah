@@ -4,106 +4,157 @@ import * as XLSX from "xlsx";
 import mammoth from "mammoth";
 import { supabase } from "@/lib/supabase";
 
-const KAMUS_ASPEK: Record<string, { label: string; tinggi: string; sedang: string; rendah: string }> = {
-  "conscientiousness": { label: "Kedisiplinan & Tanggung Jawab", tinggi: "Sangat tekun, rapi, patuh aturan, dan dapat diandalkan.", sedang: "Cukup disiplin dan bertanggung jawab dalam tugas rutin.", rendah: "Kurang teratur dan butuh pengawasan ketat dalam kedisiplinan." },
-  "openness": { label: "Keterbukaan Belajar & Wawasan", tinggi: "Kreatif, mudah beradaptasi, dan cepat menyerap ilmu baru.", sedang: "Cukup terbuka terhadap metode baru dengan pendampingan.", rendah: "Cenderung kaku dan sulit beradaptasi dengan perubahan." },
-  "emotional stability": { label: "Kestabilan Emosi & Kesabaran", tinggi: "Sangat tenang, sabar menghadapi tekanan, dan dewasa secara emosi.", sedang: "Cukup stabil dalam kondisi normal, perlu penguatan saat tekanan tinggi.", rendah: "Mudah cemas, sensitif, atau terpancing emosi saat tertekan." },
-  "extraversion": { label: "Komunikasi & Pergaulan Sosial", tinggi: "Aktif, percaya diri tampil di depan umum, dan mudah bergaul.", sedang: "Komunikasi sosial seimbang (tidak terlalu pendiam maupun dominan).", rendah: "Cenderung pendiam/tertutup, lebih nyaman bekerja di balik layar." },
-  "agreeableness": { label: "Kerja Sama, Adab & Empati", tinggi: "Sangat ramah, mudah bekerja sama dalam tim, dan berempati tinggi.", sedang: "Cukup kooperatif namun tetap memiliki ketegasan prinsip.", rendah: "Cenderung individualis dan berpotensi sulit berkompromi." },
-  "realistic": { label: "Bakat Praktik & Keterampilan", tinggi: "Unggul dalam kerja teknis, praktik lapangan, dan keterampilan fisik.", sedang: "Cukup mampu menjalankan tugas praktis.", rendah: "Kurang menyukai pekerjaan teknis/fisik." },
-  "investigative": { label: "Bakat Analisis, Sains & Kitab", tinggi: "Kuat dalam logika, analisis mendalam, riset, dan kajian kitab.", sedang: "Kemampuan analisis cukup baik.", rendah: "Kurang tertarik pada kajian analitis mendalam." },
-  "artistic": { label: "Bakat Bahasa, Seni & Sastra", tinggi: "Berbakat dalam bahasa, retorika, kaligrafi, dan kreativitas.", sedang: "Apresiasi seni dan bahasa cukup baik.", rendah: "Cenderung berpikir praktis/kaku." },
-  "social": { label: "Bakat Mengajar, Dakwah & Mengasuh", tinggi: "Sangat cocok menjadi pendidik, pembina asrama, dan dai.", sedang: "Cukup mampu membimbing dengan arahan.", rendah: "Kurang nyaman menangani pembinaan banyak orang." },
-  "enterprising": { label: "Bakat Kepemimpinan & Organisasi", tinggi: "Berjiwa pemimpin, berani mengambil keputusan, dan penggerak.", sedang: "Mampu memimpin dalam lingkup terbatas.", rendah: "Lebih nyaman menjadi pelaksana daripada pemimpin." },
-  "conventional": { label: "Bakat Administrasi & Ketelitian", tinggi: "Sangat teliti, rapi dalam pembukuan, arsip, dan tata tertib.", sedang: "Cukup rapi dalam administrasi dasar.", rendah: "Kurang menyukai pekerjaan administratif yang detail." }
+const TUJUAN_OPTIONS: Record<string, { label: string; metodeRekomendasi: string; alasan: string }> = {
+  "REKRUTMEN_GURU": { label: "Seleksi Rekrutmen Calon Guru / Ustadz", metodeRekomendasi: "BIG-FIVE", alasan: "Direkomendasikan Big Five / HEXACO untuk mengukur integritas moral, kedisiplinan (Conscientiousness), kestabilan emosi menghadapi santri, dan kerja sama." },
+  "REKRUTMEN_STAF": { label: "Seleksi Rekrutmen Pegawai / Staf Administrasi", metodeRekomendasi: "TPA-LOGIKA", alasan: "Direkomendasikan TPA & Penalaran Logis untuk mengukur ketelitian, kecepatan kerja, dan logika teknis." },
+  "PENEMPATAN_PSB": { label: "Penempatan Kelas & Minat Bakat Santri Baru (PSB)", metodeRekomendasi: "HOLLAND-RIASEC", alasan: "Direkomendasikan Holland RIASEC untuk memetakan kecenderungan alami santri ke Kelas Akselerasi, Kelas Tahfidz, atau Kelas Kitab." },
+  "MENTAL_ASRAMA": { label: "Screening Kesiapan Mental & Adaptasi Asrama", metodeRekomendasi: "DASS-21", alasan: "Direkomendasikan Skala DASS-21 untuk deteksi dini tingkat stres dan kesiapan adaptasi santri/pegawai." },
+  "PROGRAM_KHUSUS": { label: "Seleksi Program Khusus (Tahfidz / Kitab / Pengurus)", metodeRekomendasi: "GRIT-RESILIENCE", alasan: "Direkomendasikan Grit & Resilience Scale untuk mengukur daya juang jangka panjang dan ketekunan menghafal." }
 };
 
-const buatInterpretasiOtomatis = (skorDimensi: Record<string, number>, metode: string) => {
-  const entries = Object.entries(skorDimensi).sort((a, b) => b[1] - a[1]);
-  if (entries.length === 0) return { narasi: "-", rekomendasi: "Perlu Evaluasi Manual" };
-  const rataRata = Math.round(entries.reduce((acc, [, v]) => acc + v, 0) / entries.length);
-  const uraian = entries.map(([k, v]) => {
-    const key = Object.keys(KAMUS_ASPEK).find((x) => k.toLowerCase().includes(x));
-    const info = key ? KAMUS_ASPEK[key] : { label: k, tinggi: "Aspek ini menonjol sangat kuat.", sedang: "Aspek ini berada pada tingkat cukup baik.", rendah: "Aspek ini masih perlu pembinaan." };
-    const status = v >= 70 ? `Tinggi (${info.tinggi})` : v >= 55 ? `Cukup (${info.sedang})` : `Rendah (${info.rendah})`;
-    return `• ${info.label} [${v}%]: ${status}`;
-  });
-  let rekomendasi = "";
-  const terendah = entries[entries.length - 1];
-  if (metode === "HOLLAND-RIASEC") {
-    rekomendasi = `POTENSI UTAMA: ${entries.slice(0, 2).map(([k, v]) => `${k} (${v}%)`).join(" & ")}. Cocok diarahkan ke bidang tersebut.`;
-  } else if (rataRata >= 70 && terendah[1] >= 55) {
-    rekomendasi = `SANGAT DIREKOMENDASIKAN (Rata-rata ${rataRata}%). Profil kepribadian kuat, stabil, dan siap menjalankan amanah di pesantren.`;
-  } else if (rataRata >= 55 && terendah[1] >= 45) {
-    rekomendasi = `LAYAK DIPERTIMBANGKAN (Rata-rata ${rataRata}%). Profil cukup baik; gali lebih dalam pada aspek "${terendah[0]}" (${terendah[1]}%) saat wawancara.`;
-  } else {
-    rekomendasi = `PERLU PENDAMPINGAN / WAWANCARA KHUSUS (Rata-rata ${rataRata}%). Ditemukan skor rendah pada "${terendah[0]}" (${terendah[1]}%).`;
-  }
-  return { narasi: uraian.join("\n"), rekomendasi };
+const KAMUS_ASPEK: Record<string, { label: string; tinggi: string; sedang: string; rendah: string }> = {
+  "conscientiousness": { label: "Kedisiplinan & Tanggung Jawab", tinggi: "Sangat tekun, rapi, patuh tata tertib, dan dapat diandalkan menjalankan amanah.", sedang: "Cukup disiplin dan bertanggung jawab dalam tugas rutin.", rendah: "Kurang teratur dan memerlukan pengawasan ketat." },
+  "openness": { label: "Keterbukaan Belajar & Wawasan", tinggi: "Cepat menyerap ilmu baru, kreatif, dan adaptif terhadap metode pembelajaran.", sedang: "Cukup terbuka terhadap pembaruan dengan pendampingan.", rendah: "Cenderung kaku dan membutuhkan waktu lama untuk beradaptasi." },
+  "emotional stability": { label: "Kestabilan Emosi & Kesabaran", tinggi: "Sangat tenang, sabar menghadapi tekanan, dan dewasa secara emosional.", sedang: "Cukup stabil dalam situasi normal, perlu penguatan saat tekanan tinggi.", rendah: "Mudah cemas, sensitif, atau terpancing emosi saat menghadapi tekanan." },
+  "extraversion": { label: "Komunikasi & Interaksi Sosial", tinggi: "Aktif, percaya diri berbicara di depan umum, dan mudah berinteraksi.", sedang: "Komunikasi sosial seimbang (tidak terlalu pendiam maupun dominan).", rendah: "Cenderung pendiam/tertutup, lebih nyaman bekerja secara mandiri." },
+  "agreeableness": { label: "Kerja Sama, Adab & Empati", tinggi: "Sangat santun, kooperatif dalam tim, dan memiliki empati tinggi.", sedang: "Cukup kooperatif namun tetap memiliki ketegasan prinsip.", rendah: "Cenderung individualis dan berpotensi sulit berkompromi." },
+  "realistic": { label: "Bakat Praktik & Keterampilan", tinggi: "Unggul dalam kerja teknis, praktik lapangan, dan keterampilan fisik.", sedang: "Cukup mampu menjalankan tugas praktis.", rendah: "Kurang menyukai pekerjaan teknis/lapangan." },
+  "investigative": { label: "Bakat Analisis, Logika & Kajian Kitab", tinggi: "Kuat dalam daya nalar, analisis gramatika/sains, dan kajian mendalam.", sedang: "Kemampuan analisis cukup baik.", rendah: "Kurang tertarik pada kajian analitis mendalam." },
+  "artistic": { label: "Bakat Bahasa, Sastra & Retorika", tinggi: "Berbakat dalam penguasaan bahasa (Arab/Inggris), sastra, dan pidato.", sedang: "Apresiasi bahasa dan seni cukup baik.", rendah: "Cenderung berpikir praktis." },
+  "social": { label: "Bakat Mengajar, Dakwah & Mengasuh", tinggi: "Sangat berbakat membimbing, mengajar, dan mendampingi santri.", sedang: "Cukup mampu membimbing dengan arahan.", rendah: "Kurang nyaman menangani pembinaan banyak orang." },
+  "enterprising": { label: "Bakat Kepemimpinan & Organisasi", tinggi: "Berjiwa pemimpin, berani mengambil keputusan, dan penggerak.", sedang: "Mampu memimpin dalam lingkup terbatas.", rendah: "Lebih nyaman menjadi pelaksana." },
+  "conventional": { label: "Bakat Administrasi & Ketelitian", tinggi: "Sangat teliti, rapi dalam pencatatan, arsip, dan keteraturan.", sedang: "Cukup rapi dalam administrasi dasar.", rendah: "Kurang menyukai tugas administratif detail." }
 };
-const MASTER_PROMPT_SOP = `Bertindaklah sebagai Psikolog Pendidikan & Psikometri Senior Profesional yang berpengalaman menangani asesmen seleksi SDM dan pendidikan pada instansi besar.
+const analisisHasilLengkap = (skorDimensi: Record<string, number>, metode: string, tujuan: string) => {
+  const entries = Object.entries(skorDimensi).sort((a, b) => b[1] - a[1]);
+  if (entries.length === 0) return { detailList: [], narasiGabungan: "-", rekomendasi: "Perlu Evaluasi Manual" };
+
+  const rataRata = Math.round(entries.reduce((acc, [, v]) => acc + v, 0) / entries.length);
+  const detailList = entries.map(([k, v]) => {
+    const key = Object.keys(KAMUS_ASPEK).find((x) => k.toLowerCase().includes(x));
+    const info = key ? KAMUS_ASPEK[key] : { label: k, tinggi: "Aspek menonjol sangat kuat.", sedang: "Aspek berada pada tingkat cukup baik.", rendah: "Aspek masih memerlukan pembinaan." };
+    const tingkat = v >= 70 ? "Tinggi" : v >= 55 ? "Cukup" : "Rendah";
+    const arti = v >= 70 ? info.tinggi : v >= 55 ? info.sedang : info.rendah;
+    return { akademik: k, artiIndonesia: info.label, skor: v, tingkat, penjelasan: arti };
+  });
+
+  const narasiGabungan = detailList.map((d) => `• ${d.akademik} (${d.artiIndonesia}) [${d.skor}% - ${d.tingkat}]: ${d.penjelasan}`).join("\n");
+
+  let rekomendasi = "";
+  const skorInv = skorDimensi["Investigative"] || skorDimensi["Penalaran Logis"] || rataRata;
+  const skorCons = skorDimensi["Conscientiousness"] || skorDimensi["Ketekunan & Daya Juang"] || rataRata;
+  const terendah = entries[entries.length - 1];
+
+  if (tujuan === "PENEMPATAN_PSB" || metode === "HOLLAND-RIASEC") {
+    if (rataRata >= 75 && skorInv >= 75) {
+      rekomendasi = `REKOMENDASI UTAMA: KELAS AKSELERASI (Rata-rata ${rataRata}%, Daya Nalar ${skorInv}%). Alternatif: Kelas Kitab / Kelas Tahfidz. Memiliki kapasitas belajar cepat dan kemandirian tinggi.`;
+    } else if (skorCons >= 70 && (skorDimensi["Artistic"] || 0) >= 65) {
+      rekomendasi = `REKOMENDASI UTAMA: KELAS TAHFIDZ (Ketekunan ${skorCons}%). Alternatif: Kelas Kitab. Memiliki stabilitas dan daya tahan menghafal yang kuat.`;
+    } else {
+      rekomendasi = `REKOMENDASI UTAMA: KELAS KITAB (Rata-rata ${rataRata}%). Alternatif: Kelas Tahfidz. Selaras dengan pembelajaran literatur pesantren bertahap.`;
+    }
+  } else if (rataRata >= 70 && terendah[1] >= 55) {
+    rekomendasi = `SANGAT DIREKOMENDASIKAN / LAYAK DITERIMA (Rata-rata ${rataRata}%). Profil kepribadian kuat, stabil, dan sesuai standar pesantren.`;
+  } else if (rataRata >= 55 && terendah[1] >= 45) {
+    rekomendasi = `LAYAK DIPERTIMBANGKAN DENGAN WAWANCARA PENDALAMAN (Rata-rata ${rataRata}%). Gali lebih dalam aspek "${terendah[0]}" (${terendah[1]}%).`;
+  } else {
+    rekomendasi = `TIDAK DIREKOMENDASIKAN / PERLU PEMBINAAN KHUSUS (Rata-rata ${rataRata}%). Skor rendah pada aspek "${terendah[0]}" (${terendah[1]}%).`;
+  }
+
+  return { detailList, narasiGabungan, rekomendasi };
+};
+
+const buatMasterPrompt = (tujuanLabel: string, metode: string, kodePaket: string) => `Bertindaklah sebagai Psikolog Pendidikan & Psikometri Senior Profesional yang berpengalaman menangani asesmen seleksi SDM dan pendidikan pada instansi besar.
 
 TUGAS UTAMA:
-Buatkan instrumen asesmen psikologi lengkap dan langsung hasilkan dalam bentuk file dokumen Microsoft Word (.docx) yang siap diunduh.
+Buatkan instrumen asesmen psikologi lengkap untuk "${tujuanLabel}" menggunakan metode "${metode}" (${kodePaket} — buat variasi butir pernyataan yang baru dan paralel agar tidak sama persis dengan paket lainnya), lalu langsung hasilkan dalam bentuk file dokumen Microsoft Word (.docx) yang siap diunduh.
 
 INPUT KEBUTUHAN ADMIN:
-- Tujuan & Sasaran Seleksi: [ISI DI SINI, contoh: Rekrutmen Ustadz/Ustadzah & Wali Asrama / Seleksi Santri Baru]
-- Jumlah Total Butir Pernyataan: [ISI DI SINI, contoh: 25 butir]
+- Jumlah Total Butir Pernyataan: [ISI JUMLAH SOAL, contoh: 25 butir]
 
-LANGKAH KERJA OTOMATIS:
-1. Analisis Sasaran Seleksi di atas, lalu tentukan sendiri kombinasi teori psikometri paling akurat dan teruji secara akademik (pilih dan gabungkan sesuai kebutuhan dari: Big Five / HEXACO Personality untuk kepribadian & kejujuran moral, Holland RIASEC untuk bakat mengajar/belajar, DASS-21 untuk kestabilan emosi, Grit Scale untuk daya juang, serta skala Integritas & Etika Profesional).
-2. Jelaskan singkat di awal dokumen mengenai metode yang Anda pilih.
-3. Susun pernyataan dalam Bahasa Indonesia santun, kontekstual dengan pesantren, menggunakan item Favorable dan Unfavorable.
-
-ATURAN FORMAT TEKS DI FILE WORD (.docx) — WAJIB PERSIS AGAR TERBACA SISTEM CAT:
+ATURAN FORMAT TEKS DI FILE WORD (.docx) — WAJIB PERSIS AGAR TERBACA MESIN CAT:
+- Kelompokkan pernyataan berdasarkan aspek/dimensinya.
 - Sebelum setiap kelompok aspek, tulis header persis:
-  [SKALA-4] [ASPEK: Nama Aspek]
-  (Contoh nama aspek: Conscientiousness, Emotional Stability, Agreeableness, Openness, Extraversion, Social, Investigative, Artistic, Realistic, Enterprising, Conventional).
+  ${metode === "TPA-LOGIKA" ? "[PG] [ASPEK: Penalaran Logis]" : "[SKALA-4] [ASPEK: Nama Aspek]"}
+  (Gunakan nama aspek standar: Conscientiousness, Emotional Stability, Agreeableness, Openness, Extraversion, Realistic, Investigative, Artistic, Social, Enterprising, Conventional, atau Penalaran Logis).
 - Beri nomor urut 1., 2., 3., dst. pada setiap pernyataan (gunakan teks biasa, BUKAN tabel).
-- Tepat di bawah setiap pernyataan, wajib tulis:
-  Kunci : +   (jika pernyataan positif / Favorable)
-  Kunci : -   (jika pernyataan membalik / Unfavorable)
+- ${metode === "TPA-LOGIKA" ? 'Sertakan opsi A., B., C., D. dan di bawahnya tulis "Kunci : B" (huruf jawaban benar).' : 'Tepat di bawah setiap pernyataan, wajib tulis "Kunci : +" (positif/Favorable) atau "Kunci : -" (pembalik/Unfavorable).'}
 - Pisahkan setiap butir dengan satu baris kosong.`;
-
 export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<"peserta" | "tes" | "selesai" | "admin">("peserta");
   const [paketList, setPaketList] = useState<any[]>([]);
+  const [bankList, setBankList] = useState<any[]>([]);
   const [hasilList, setHasilList] = useState<any[]>([]);
   const [selectedPaketId, setSelectedPaketId] = useState<number | null>(null);
   const [pinInput, setPinInput] = useState("");
   const [identitasId, setIdentitasId] = useState("");
   const [namaPeserta, setNamaPeserta] = useState("");
+  const [jenisKelamin, setJenisKelamin] = useState("Laki-laki (Putra)");
   const [kategoriPeserta, setKategoriPeserta] = useState("Calon Santri Baru (PSB)");
   const [soalTes, setSoalTes] = useState<any[]>([]);
   const [idxSoal, setIdxSoal] = useState(0);
   const [jawaban, setJawaban] = useState<Record<number, string | number>>({});
+  const [detikBerjalan, setDetikBerjalan] = useState(0);
+  const [batasDetikTPA, setBatasDetikTPA] = useState<number | null>(null);
   const [hasilBaru, setHasilBaru] = useState<any>(null);
   const [adminPass, setAdminPass] = useState("");
   const [adminUnlocked, setAdminUnlocked] = useState(false);
-  const [detailHasilModal, setDetailHasilModal] = useState<any>(null);
-  const [newPaket, setNewPaket] = useState({ judul_tes: "", metode_teori: "BIG-FIVE", sasaran_peserta: "Calon Santri & Santri Aktif", pin_akses: "1234", durasi_menit: 30, tampil_hasil_peserta: false });
-  const [uploadPaketId, setUploadPaketId] = useState<number>(0);
+  const [laporanModal, setLaporanModal] = useState<any>(null);
+
+  const [newPaket, setNewPaket] = useState({
+    judul_tes: "", tujuan_asesmen: "REKRUTMEN_GURU", metode_teori: "BIG-FIVE",
+    bank_id: 0, sasaran_peserta: "Calon Guru / Ustadz", pin_akses: "1234", durasi_menit: 25, tampil_hasil_peserta: false
+  });
+  const [newBank, setNewBank] = useState({ nama_bank: "", metode_teori: "BIG-FIVE", kode_paket: "Paket A" });
+  const [uploadBankId, setUploadBankId] = useState<number>(0);
+
   const loadPsiko = async () => {
+    const { data: b } = await supabase.from("bank_psikotes").select("*").order("id", { ascending: false });
+    if (b) { setBankList(b); if (b[0] && !uploadBankId) setUploadBankId(b[0].id); }
     const { data: p } = await supabase.from("paket_psikotes").select("*").order("id", { ascending: false });
-    if (p) { setPaketList(p); if (p[0] && !selectedPaketId) { setSelectedPaketId(p[0].id); setUploadPaketId(p[0].id); } }
+    if (p) { setPaketList(p); if (p[0] && !selectedPaketId) setSelectedPaketId(p[0].id); }
     const { data: h } = await supabase.from("hasil_psikotes").select("*").order("created_at", { ascending: false });
     if (h) setHasilList(h);
   };
 
   useEffect(() => { loadPsiko(); }, []);
 
+  useEffect(() => {
+    if (mode !== "tes") return;
+    const timer = setInterval(() => {
+      setDetikBerjalan((prev) => prev + 1);
+      if (batasDetikTPA !== null) {
+        setBatasDetikTPA((prev) => {
+          if (prev !== null && prev <= 1) { clearInterval(timer); hitungHasilPsikotes(true); return 0; }
+          return prev !== null ? prev - 1 : null;
+        });
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [mode, batasDetikTPA]);
+
+  const formatDurasi = (d: number) => `${Math.floor(d / 60)} menit ${d % 60} detik`;
   const mulaiPsikotes = async () => {
     const pkt = paketList.find((x) => x.id === Number(selectedPaketId));
-    if (!pkt) return alert("Pilih paket asesmen terlebih dahulu!");
-    if (pkt.status_aktif !== "DIBUKA") return alert("Sesi asesmen ini sedang ditutup.");
-    if (!identitasId || !namaPeserta) return alert("Isi Nomor Pendaftaran/NIK dan Nama Lengkap!");
-    if (pinInput.trim() !== pkt.pin_akses.trim()) return alert("PIN Akses Tes salah!");
-    const { data: s } = await supabase.from("soal_psikotes").select("*").eq("paket_id", pkt.id).order("id", { ascending: true });
-    if (!s || s.length === 0) return alert("Butir pernyataan belum diunggah.");
-    setSoalTes(s); setJawaban({}); setIdxSoal(0); setMode("tes");
+    if (!pkt) return alert("Pilih paket asesmen!");
+    if (pkt.status_aktif !== "DIBUKA") return alert("Sesi asesmen ini ditutup.");
+    if (!identitasId || !namaPeserta) return alert("Isi Nomor Identitas dan Nama Lengkap!");
+    if (pinInput.trim() !== pkt.pin_akses.trim()) return alert("PIN Akses salah!");
+
+    let query = supabase.from("soal_psikotes").select("*").order("id", { ascending: true });
+    query = pkt.bank_id ? query.eq("bank_id", pkt.bank_id) : query.eq("paket_id", pkt.id);
+    const { data: s } = await query;
+    if (!s || s.length === 0) return alert("Bank soal untuk paket ini belum diunggah admin.");
+
+    setSoalTes(s); setJawaban({}); setIdxSoal(0); setDetikBerjalan(0);
+    setBatasDetikTPA(pkt.metode_teori === "TPA-LOGIKA" ? (pkt.durasi_menit || 25) * 60 : null);
+    setMode("tes");
   };
 
-  const hitungHasilPsikotes = async () => {
+  const hitungHasilPsikotes = async (otomatis = false) => {
+    if (!otomatis && Object.keys(jawaban).length < soalTes.length) {
+      if (!confirm(`Masih ada ${soalTes.length - Object.keys(jawaban).length} pernyataan belum dijawab. Yakin selesai?`)) return;
+    }
     const pkt = paketList.find((x) => x.id === Number(selectedPaketId));
     const skorAspek: Record<string, { total: number; maks: number }> = {};
     soalTes.forEach((s) => {
@@ -122,16 +173,20 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
     Object.keys(skorAspek).forEach((k) => {
       persenDimensi[k] = skorAspek[k].maks > 0 ? Math.round((skorAspek[k].total / skorAspek[k].maks) * 100) : 0;
     });
-    const { rekomendasi } = buatInterpretasiOtomatis(persenDimensi, pkt.metode_teori);
-    const ringkasan = Object.entries(persenDimensi).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${v}%`).join(" | ") + ` => [${rekomendasi}]`;
-    const payload = { paket_id: pkt.id, judul_tes: pkt.judul_tes, metode_teori: pkt.metode_teori, identitas_id: identitasId, nama_peserta: namaPeserta, kategori_peserta: kategoriPeserta, skor_dimensi: persenDimensi, ringkasan_profil: ringkasan };
+    const { rekomendasi } = analisisHasilLengkap(persenDimensi, pkt.metode_teori, pkt.tujuan_asesmen || "");
+    const payload = {
+      paket_id: pkt.id, judul_tes: pkt.judul_tes, metode_teori: pkt.metode_teori,
+      identitas_id: identitasId, nama_peserta: namaPeserta, jenis_kelamin: jenisKelamin,
+      kategori_peserta: kategoriPeserta, durasi_detik: detikBerjalan,
+      skor_dimensi: persenDimensi, ringkasan_profil: rekomendasi
+    };
     await supabase.from("hasil_psikotes").insert([payload]);
-    setHasilBaru({ ...payload, tampil: pkt.tampil_hasil_peserta });
+    setHasilBaru({ ...payload, tujuan_asesmen: pkt.tujuan_asesmen, created_at: new Date().toISOString() });
     loadPsiko(); setMode("selesai");
   };
 
-  const handleUploadWordPsiko = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; if (!file || !uploadPaketId) return;
+  const handleUploadWordBank = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]; if (!file || !uploadBankId) return alert("Pilih Bank Soal tujuan terlebih dahulu!");
     const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
     const doc = new DOMParser().parseFromString(result.value, "text/html");
     const parsed: any[] = [];
@@ -146,7 +201,7 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
         if (m) activeAspek = m[1].trim();
       } else if (/^\d+[\.\)]\s*/.test(text) && !/^[A-D]\s*[\.\)]/i.test(text)) {
         if (current) parsed.push(current);
-        current = { paket_id: Number(uploadPaketId), tipe_item: activeTipe, aspek: activeAspek, pernyataan: text.replace(/^\d+[\.\)]\s*/, ""), opsi_a: "", opsi_b: "", opsi_c: "", opsi_d: "", kunci_arah: "+" };
+        current = { bank_id: Number(uploadBankId), tipe_item: activeTipe, aspek: activeAspek, pernyataan: text.replace(/^\d+[\.\)]\s*/, ""), opsi_a: "", opsi_b: "", opsi_c: "", opsi_d: "", kunci_arah: "+" };
       } else if (current) {
         if (/^A\s*[\.\)]/i.test(text)) current.opsi_a = text;
         else if (/^B\s*[\.\)]/i.test(text)) current.opsi_b = text;
@@ -156,10 +211,42 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
       }
     });
     if (current) parsed.push(current);
-    if (parsed.length === 0) return alert("Format tidak terbaca. Gunakan SOP [SKALA-4] [ASPEK: ...] dan Kunci : + atau -");
+    if (parsed.length === 0) return alert("Format tidak terbaca. Pastikan memakai SOP [SKALA-4] [ASPEK: ...] dan Kunci : + atau -");
     await supabase.from("soal_psikotes").insert(parsed);
-    alert(`Berhasil mengunggah ${parsed.length} butir instrumen psikotes!`);
+    alert(`Alhamdulillah! Berhasil menambahkan ${parsed.length} butir soal ke Bank Soal.`);
     e.target.value = "";
+  };
+
+  const unduhKartuPNG = (item: any) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1000; canvas.height = 680;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, 1000, 680);
+    ctx.fillStyle = "#064e3b"; ctx.fillRect(0, 0, 1000, 95);
+    ctx.fillStyle = "#ffffff"; ctx.font = "bold 24px sans-serif";
+    ctx.fillText("LEMBAGA ASESMEN PSIKOLOGI - PONPES RUBATH AL HIKMAH", 35, 45);
+    ctx.font = "15px sans-serif"; ctx.fillText(`Arsip Bank Data Psikometri • Metode: ${item.metode_teori}`, 35, 75);
+    ctx.fillStyle = "#1c1917"; ctx.font = "bold 18px sans-serif";
+    ctx.fillText(`Nama: ${item.nama_peserta} (${item.jenis_kelamin || "-"}) | ID: ${item.identitas_id}`, 35, 135);
+    ctx.font = "14px sans-serif";
+    ctx.fillText(`Status: ${item.kategori_peserta} | Tanggal: ${new Date(item.created_at).toLocaleString("id-ID")} | Durasi: ${formatDurasi(item.durasi_detik || 0)}`, 35, 162);
+    const { detailList, rekomendasi } = analisisHasilLengkap(item.skor_dimensi || {}, item.metode_teori, item.tujuan_asesmen || "");
+    let y = 210;
+    detailList.forEach((d) => {
+      ctx.fillStyle = "#065f46"; ctx.font = "bold 15px sans-serif";
+      ctx.fillText(`${d.akademik} (${d.artiIndonesia}): ${d.skor}% [${d.tingkat}]`, 35, y);
+      ctx.fillStyle = "#44403c"; ctx.font = "13px sans-serif";
+      ctx.fillText(d.penjelasan.slice(0, 95), 35, y + 20);
+      y += 52;
+    });
+    ctx.fillStyle = "#fff7ed"; ctx.fillRect(35, 530, 930, 110);
+    ctx.fillStyle = "#9a3412"; ctx.font = "bold 15px sans-serif";
+    ctx.fillText("KESIMPULAN & REKOMENDASI:", 50, 560);
+    ctx.font = "14px sans-serif"; ctx.fillText(rekomendasi.slice(0, 105), 50, 588);
+    ctx.fillText(rekomendasi.slice(105, 210), 50, 612);
+    const link = document.createElement("a");
+    link.download = `Hasil_Psikotes_${item.nama_peserta.replace(/\s+/g, "_")}.png`;
+    link.href = canvas.toDataURL("image/png"); link.click();
   };
   return (
     <div className="bg-white rounded-xl shadow-lg border-2 border-emerald-800 p-5 md:p-6 space-y-5">
@@ -177,13 +264,24 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
 
       {mode === "peserta" && (
         <div className="max-w-lg mx-auto bg-stone-50 p-5 rounded-xl border space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-emerald-950">Identitas Peserta Asesmen Psikologi</h3>
-          <select value={selectedPaketId || ""} onChange={(e) => setSelectedPaketId(Number(e.target.value))} className="w-full border p-2.5 rounded bg-white">
-            {paketList.map((p) => (<option key={p.id} value={p.id}>{p.judul_tes} — [{p.sasaran_peserta}]</option>))}
-          </select>
-          <select value={kategoriPeserta} onChange={(e) => setKategoriPeserta(e.target.value)} className="w-full border p-2.5 rounded bg-white">
-            <option>Calon Santri Baru (PSB)</option><option>Santri Aktif Pondok</option><option>Calon Guru / Ustadz</option><option>Calon Pegawai / Staf</option>
-          </select>
+          <h3 className="text-sm font-bold text-emerald-950 border-b pb-2">Registrasi Peserta Asesmen Psikologi</h3>
+          <div><label className="font-bold">Pilih Paket Asesmen</label>
+            <select value={selectedPaketId || ""} onChange={(e) => setSelectedPaketId(Number(e.target.value))} className="w-full border p-2.5 rounded bg-white mt-1">
+              {paketList.map((p) => (<option key={p.id} value={p.id}>{p.judul_tes} — [{p.sasaran_peserta}]</option>))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className="font-bold">Status Peserta</label>
+              <select value={kategoriPeserta} onChange={(e) => setKategoriPeserta(e.target.value)} className="w-full border p-2.5 rounded bg-white mt-1">
+                <option>Calon Santri Baru (PSB)</option><option>Santri Aktif Pondok</option><option>Calon Guru / Ustadz</option><option>Calon Pegawai / Staf</option>
+              </select>
+            </div>
+            <div><label className="font-bold">Jenis Kelamin</label>
+              <select value={jenisKelamin} onChange={(e) => setJenisKelamin(e.target.value)} className="w-full border p-2.5 rounded bg-white mt-1">
+                <option>Laki-laki (Putra)</option><option>Perempuan (Putri)</option>
+              </select>
+            </div>
+          </div>
           <input value={identitasId} onChange={(e) => setIdentitasId(e.target.value)} placeholder="Nomor Pendaftaran / NIS / NIK" className="w-full border p-2.5 rounded bg-white" />
           <input value={namaPeserta} onChange={(e) => setNamaPeserta(e.target.value)} placeholder="Nama Lengkap Peserta" className="w-full border p-2.5 rounded bg-white" />
           <input value={pinInput} onChange={(e) => setPinInput(e.target.value)} placeholder="PIN Akses Asesmen (Dari Panitia)" className="w-full border p-2.5 rounded bg-white font-mono" />
@@ -193,9 +291,13 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
 
       {mode === "tes" && soalTes[idxSoal] && (
         <div className="max-w-2xl mx-auto space-y-4">
-          <div className="flex justify-between text-xs font-bold bg-emerald-50 p-3 rounded border border-emerald-200">
-            <span>Pernyataan No. {idxSoal + 1} dari {soalTes.length}</span>
-            <span className="text-orange-700">Jawablah secara jujur sesuai kondisi diri Anda</span>
+          <div className="flex flex-wrap justify-between items-center gap-2 text-xs font-bold bg-emerald-50 p-3 rounded border border-emerald-200">
+            <span>Butir No. {idxSoal + 1} dari {soalTes.length}</span>
+            {batasDetikTPA !== null ? (
+              <span className="bg-orange-600 text-white px-3 py-1 rounded font-mono">SISA WAKTU KOGNITIF: {Math.floor(batasDetikTPA / 60)}:{String(batasDetikTPA % 60).padStart(2, "0")}</span>
+            ) : (
+              <span className="text-emerald-900">Durasi Berjalan: {formatDurasi(detikBerjalan)} (Tanpa Batas Waktu Ketat)</span>
+            )}
           </div>
           <p className="text-base font-medium p-4 bg-stone-50 rounded-lg border leading-relaxed">{soalTes[idxSoal].pernyataan}</p>
           {soalTes[idxSoal].tipe_item === "PG" ? (
@@ -212,15 +314,15 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
           )}
           <div className="flex justify-between pt-4 border-t text-xs font-bold">
             <button disabled={idxSoal === 0} onClick={() => setIdxSoal(idxSoal - 1)} className="px-4 py-2 bg-stone-200 rounded disabled:opacity-40">← Sebelumnya</button>
-            {idxSoal < soalTes.length - 1 ? <button onClick={() => setIdxSoal(idxSoal + 1)} className="px-4 py-2 bg-emerald-800 text-white rounded">Selanjutnya →</button> : <button onClick={hitungHasilPsikotes} className="px-5 py-2 bg-orange-600 text-white rounded">Selesai & Kirim Profil</button>}
+            {idxSoal < soalTes.length - 1 ? <button onClick={() => setIdxSoal(idxSoal + 1)} className="px-4 py-2 bg-emerald-800 text-white rounded">Selanjutnya →</button> : <button onClick={() => hitungHasilPsikotes(false)} className="px-5 py-2 bg-orange-600 text-white rounded">Selesai & Kirim Profil</button>}
           </div>
         </div>
       )}
 
       {mode === "selesai" && hasilBaru && (
         <div className="max-w-md mx-auto text-center p-6 bg-stone-50 rounded-xl border space-y-3">
-          <h3 className="text-lg font-bold text-emerald-950">Asesmen Selesai • Terima Kasih, {hasilBaru.nama_peserta}</h3>
-          <p className="text-xs text-stone-600">Hasil analisis psikometri Anda telah direkam dan diserahkan kepada tim pengasuh/seleksi pondok.</p>
+          <h3 className="text-lg font-bold text-emerald-950">Asesmen Selesai • {hasilBaru.nama_peserta}</h3>
+          <p className="text-xs text-stone-600">Durasi Pengerjaan: <b>{formatDurasi(hasilBaru.durasi_detik)}</b>. Hasil profil psikometri telah tersimpan di bank data lembaga.</p>
           <button onClick={() => setMode("peserta")} className="px-5 py-2 bg-emerald-900 text-white text-xs font-bold rounded">Selesai</button>
         </div>
       )}
@@ -239,69 +341,146 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
         <div className="space-y-5 text-xs">
           <div className="grid md:grid-cols-2 gap-4">
             <div className="p-4 border rounded-xl bg-stone-50 space-y-2.5">
-              <h3 className="font-bold text-sm text-emerald-950">1. Buat Paket Asesmen Baru</h3>
-              <input value={newPaket.judul_tes} onChange={(e) => setNewPaket({ ...newPaket, judul_tes: e.target.value })} placeholder="Judul Tes (misal: Seleksi Kepribadian Calon Ustadz)" className="w-full border p-2 rounded bg-white" />
-              <select value={newPaket.metode_teori} onChange={(e) => setNewPaket({ ...newPaket, metode_teori: e.target.value })} className="w-full border p-2 rounded bg-white font-bold">
-                <option value="BIG-FIVE">Big Five / HEXACO (Kepribadian & Integritas)</option>
-                <option value="HOLLAND-RIASEC">Holland RIASEC (Pemetaan Minat & Bakat)</option>
-                <option value="DASS-21">DASS-21 (Ketahanan Mental & Stres)</option>
-                <option value="GRIT-RESILIENCE">Grit & Resilience (Daya Juang Santri)</option>
-                <option value="TPA-LOGIKA">TPA & Penalaran Logis (Kognitif)</option>
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <select value={newPaket.sasaran_peserta} onChange={(e) => setNewPaket({ ...newPaket, sasaran_peserta: e.target.value })} className="border p-2 rounded bg-white"><option>Calon Santri Baru (PSB)</option><option>Santri Aktif</option><option>Calon Guru / Pegawai</option><option>Semua Kalangan</option></select>
-                <input value={newPaket.pin_akses} onChange={(e) => setNewPaket({ ...newPaket, pin_akses: e.target.value })} placeholder="PIN Akses Tes" className="border p-2 rounded bg-white font-mono" />
+              <h3 className="font-bold text-sm text-emerald-950">1. Buat Paket Asesmen (Rekomendasi Otomatis)</h3>
+              <input value={newPaket.judul_tes} onChange={(e) => setNewPaket({ ...newPaket, judul_tes: e.target.value })} placeholder="Judul Tes (misal: Seleksi Guru Gelombang 1)" className="w-full border p-2 rounded bg-white" />
+              <div><label className="font-bold">Pilih Tujuan Dilakukannya Asesmen:</label>
+                <select value={newPaket.tujuan_asesmen} onChange={(e) => {
+                  const tj = e.target.value;
+                  const rekMetode = TUJUAN_OPTIONS[tj]?.metodeRekomendasi || "BIG-FIVE";
+                  const bankCocok = bankList.find((b) => b.metode_teori === rekMetode);
+                  setNewPaket({ ...newPaket, tujuan_asesmen: tj, metode_teori: rekMetode, bank_id: bankCocok ? bankCocok.id : 0 });
+                }} className="w-full border p-2 rounded bg-white mt-1 font-semibold">
+                  {Object.entries(TUJUAN_OPTIONS).map(([k, v]) => (<option key={k} value={k}>{v.label}</option>))}
+                </select>
               </div>
-              <button onClick={async () => { if (!newPaket.judul_tes) return; await supabase.from("paket_psikotes").insert([newPaket]); setNewPaket({ ...newPaket, judul_tes: "" }); loadPsiko(); alert("Paket tes berhasil dibuat!"); }} className="w-full py-2 bg-emerald-800 text-white font-bold rounded">+ Simpan Paket Tes Baru</button>
+              <p className="text-[11px] bg-emerald-50 border border-emerald-200 p-2 rounded text-emerald-950">{TUJUAN_OPTIONS[newPaket.tujuan_asesmen]?.alasan}</p>
+              <div><label className="font-bold">Metode Psikometri (Otomatis Direkomendasikan, Bebas Diubah):</label>
+                <select value={newPaket.metode_teori} onChange={(e) => {
+                  const mt = e.target.value;
+                  const bankCocok = bankList.find((b) => b.metode_teori === mt);
+                  setNewPaket({ ...newPaket, metode_teori: mt, bank_id: bankCocok ? bankCocok.id : 0 });
+                }} className="w-full border p-2 rounded bg-white mt-1 font-bold text-orange-800">
+                  <option value="BIG-FIVE">Big Five / HEXACO (Kepribadian & Integritas)</option>
+                  <option value="HOLLAND-RIASEC">Holland RIASEC (Minat Bakat & Penempatan Kelas)</option>
+                  <option value="DASS-21">DASS-21 (Ketahanan Mental & Stres)</option>
+                  <option value="GRIT-RESILIENCE">Grit & Resilience (Daya Juang Santri)</option>
+                  <option value="TPA-LOGIKA">TPA & Penalaran Logis (Kognitif Berbatas Waktu)</option>
+                </select>
+              </div>
+              <div><label className="font-bold">Pilih Bank Soal Paralel (Otomatis Sesuai Metode):</label>
+                <select value={newPaket.bank_id} onChange={(e) => setNewPaket({ ...newPaket, bank_id: Number(e.target.value) })} className="w-full border p-2 rounded bg-white mt-1">
+                  <option value={0}>-- Pilih Bank Soal Tersimpan --</option>
+                  {bankList.filter((b) => b.metode_teori === newPaket.metode_teori).map((b) => (<option key={b.id} value={b.id}>{b.nama_bank} [{b.kode_paket}]</option>))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input value={newPaket.pin_akses} onChange={(e) => setNewPaket({ ...newPaket, pin_akses: e.target.value })} placeholder="PIN Akses" className="border p-2 rounded bg-white font-mono" />
+                <input type="number" value={newPaket.durasi_menit} onChange={(e) => setNewPaket({ ...newPaket, durasi_menit: Number(e.target.value) })} placeholder="Menit (Khusus TPA)" className="border p-2 rounded bg-white" />
+              </div>
+              <button onClick={async () => { if (!newPaket.judul_tes || !newPaket.bank_id) return alert("Isi judul tes dan pilih Bank Soal!"); await supabase.from("paket_psikotes").insert([newPaket]); setNewPaket({ ...newPaket, judul_tes: "" }); loadPsiko(); alert("Paket tes berhasil diterbitkan!"); }} className="w-full py-2 bg-emerald-800 text-white font-bold rounded">+ Terbitkan Paket Asesmen</button>
             </div>
 
-            <div className="p-4 border rounded-xl bg-orange-50/70 space-y-2">
-              <h3 className="font-bold text-sm text-orange-950">2. Master Prompt SOP AI (Otomatis Buat File Word) & Upload</h3>
-              <textarea readOnly rows={4} value={MASTER_PROMPT_SOP} className="w-full border p-2 rounded bg-white text-[11px] font-mono" />
-              <button onClick={() => { navigator.clipboard.writeText(MASTER_PROMPT_SOP); alert("Master Prompt SOP berhasil disalin! Tinggal tempel ke AI dan isi bagian [ISI DI SINI]."); }} className="px-3 py-1.5 bg-stone-900 text-white rounded font-bold">Copy Master Prompt SOP Lengkap</button>
-              <div className="pt-2 border-t space-y-1.5">
-                <select value={uploadPaketId} onChange={(e) => setUploadPaketId(Number(e.target.value))} className="w-full border p-2 rounded bg-white">{paketList.map((p) => (<option key={p.id} value={p.id}>{p.judul_tes}</option>))}</select>
-                <input type="file" accept=".docx" onChange={handleUploadWordPsiko} />
+            <div className="p-4 border rounded-xl bg-orange-50/70 space-y-2.5">
+              <h3 className="font-bold text-sm text-orange-950">2. Bank Soal Paralel (Paket A/B/C) & Prompt SOP AI</h3>
+              <div className="grid grid-cols-3 gap-1.5">
+                <input value={newBank.nama_bank} onChange={(e) => setNewBank({ ...newBank, nama_bank: e.target.value })} placeholder="Nama Bank (misal: Big Five Guru)" className="border p-2 rounded bg-white" />
+                <select value={newBank.metode_teori} onChange={(e) => setNewBank({ ...newBank, metode_teori: e.target.value })} className="border p-2 rounded bg-white"><option value="BIG-FIVE">BIG-FIVE</option><option value="HOLLAND-RIASEC">HOLLAND-RIASEC</option><option value="DASS-21">DASS-21</option><option value="GRIT-RESILIENCE">GRIT-RESILIENCE</option><option value="TPA-LOGIKA">TPA-LOGIKA</option></select>
+                <select value={newBank.kode_paket} onChange={(e) => setNewBank({ ...newBank, kode_paket: e.target.value })} className="border p-2 rounded bg-white font-bold"><option>Paket A</option><option>Paket B</option><option>Paket C</option></select>
+              </div>
+              <button onClick={async () => { if (!newBank.nama_bank) return; await supabase.from("bank_psikotes").insert([newBank]); setNewBank({ ...newBank, nama_bank: "" }); loadPsiko(); }} className="w-full py-1.5 bg-orange-600 text-white font-bold rounded">+ Buat Wadah Bank Soal Baru</button>
+              <textarea readOnly rows={4} value={buatMasterPrompt(TUJUAN_OPTIONS[newPaket.tujuan_asesmen]?.label || "", newPaket.metode_teori, newBank.kode_paket)} className="w-full border p-2 rounded bg-white text-[11px] font-mono" />
+              <button onClick={() => { navigator.clipboard.writeText(buatMasterPrompt(TUJUAN_OPTIONS[newPaket.tujuan_asesmen]?.label || "", newPaket.metode_teori, newBank.kode_paket)); alert("Master Prompt SOP otomatis sesuai tujuan & metode berhasil disalin!"); }} className="px-3 py-1.5 bg-stone-900 text-white rounded font-bold">Copy Master Prompt SOP (Otomatis Sesuai Pilihan)</button>
+              <div className="pt-2 border-t flex flex-wrap gap-2 items-center">
+                <select value={uploadBankId} onChange={(e) => setUploadBankId(Number(e.target.value))} className="border p-2 rounded bg-white flex-1">{bankList.map((b) => (<option key={b.id} value={b.id}>{b.nama_bank} [{b.metode_teori} - {b.kode_paket}]</option>))}</select>
+                <input type="file" accept=".docx" onChange={handleUploadWordBank} />
               </div>
             </div>
           </div>
-
           <div className="border rounded-xl p-4 space-y-3">
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-sm text-emerald-950">3. Hasil Analisis & Rekomendasi Kelayakan ({hasilList.length} Peserta)</h3>
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h3 className="font-bold text-sm text-emerald-950">3. Bank Data Hasil Psikotes & Rekomendasi ({hasilList.length} Peserta)</h3>
               <button onClick={() => {
-                const ws = XLSX.utils.json_to_sheet(hasilList.map((h, i) => {
-                  const { narasi, rekomendasi } = buatInterpretasiOtomatis(h.skor_dimensi || {}, h.metode_teori);
-                  return { No: i + 1, ID: h.identitas_id, Nama: h.nama_peserta, Status: h.kategori_peserta, Tes: h.judul_tes, Rekomendasi_Kelayakan: rekomendasi, Penjabaran_Karakter: narasi };
-                }));
-                const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Hasil_Psikotes"); XLSX.writeFile(wb, "Analisis_Psikotes_Rubath_Al_Hikmah.xlsx");
-              }} className="px-3 py-1.5 bg-emerald-800 text-white font-bold rounded">Download Analisis Excel</button>
+                const allKeys = Array.from(new Set(hasilList.flatMap((h) => Object.keys(h.skor_dimensi || {}))));
+                const rows = hasilList.map((h, i) => {
+                  const { narasiGabungan, rekomendasi } = analisisHasilLengkap(h.skor_dimensi || {}, h.metode_teori, h.tujuan_asesmen || "");
+                  const rowObj: any = {
+                    No: i + 1, Tanggal_Waktu_Tes: new Date(h.created_at).toLocaleString("id-ID"),
+                    Durasi_Pengerjaan: formatDurasi(h.durasi_detik || 0), ID_Peserta: h.identitas_id,
+                    Nama_Lengkap: h.nama_peserta, Jenis_Kelamin: h.jenis_kelamin || "-",
+                    Status_Peserta: h.kategori_peserta, Judul_Tes: h.judul_tes, Metode: h.metode_teori
+                  };
+                  allKeys.forEach((k) => {
+                    const km = Object.keys(KAMUS_ASPEK).find((x) => k.toLowerCase().includes(x));
+                    const arti = km ? KAMUS_ASPEK[km].label : k;
+                    rowObj[`${k} (${arti}) [%]`] = h.skor_dimensi?.[k] ?? "-";
+                  });
+                  rowObj["Penjabaran_Penjelasan_Lengkap"] = narasiGabungan;
+                  rowObj["Kesimpulan_&_Rekomendasi"] = rekomendasi;
+                  return rowObj;
+                });
+                const ws = XLSX.utils.json_to_sheet(rows);
+                const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Laporan_Psikologi");
+                XLSX.writeFile(wb, "Bank_Data_Psikotes_Rubath_Al_Hikmah.xlsx");
+              }} className="px-3 py-1.5 bg-emerald-800 text-white font-bold rounded">Download Excel Lengkap (.xlsx)</button>
             </div>
+
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
-                <thead><tr className="bg-stone-100 border-b"><th className="p-2">Nama</th><th className="p-2">Status</th><th className="p-2">Kesimpulan & Rekomendasi Otomatis</th><th className="p-2">Detail</th></tr></thead>
+                <thead><tr className="bg-stone-100 border-b"><th className="p-2">Peserta & JK</th><th className="p-2">Waktu & Durasi</th><th className="p-2">Rekomendasi Akhir</th><th className="p-2">Aksi Laporan</th></tr></thead>
                 <tbody>{hasilList.map((h) => {
-                  const { rekomendasi } = buatInterpretasiOtomatis(h.skor_dimensi || {}, h.metode_teori);
+                  const { rekomendasi } = analisisHasilLengkap(h.skor_dimensi || {}, h.metode_teori, h.tujuan_asesmen || "");
                   return (
                     <tr key={h.id} className="border-b">
-                      <td className="p-2 font-bold">{h.nama_peserta}<br/><span className="font-normal text-stone-500">{h.identitas_id}</span></td>
-                      <td className="p-2">{h.kategori_peserta}</td>
+                      <td className="p-2 font-bold">{h.nama_peserta} <span className="font-normal text-stone-500">({h.jenis_kelamin || "-"})</span><br/><span className="font-normal text-stone-500">{h.identitas_id} • {h.kategori_peserta}</span></td>
+                      <td className="p-2">{new Date(h.created_at).toLocaleDateString("id-ID")}<br/><span className="text-stone-500">{formatDurasi(h.durasi_detik || 0)}</span></td>
                       <td className="p-2 font-semibold text-emerald-950">{rekomendasi}</td>
-                      <td className="p-2"><button onClick={() => setDetailHasilModal(h)} className="px-2.5 py-1 bg-orange-600 text-white rounded font-bold">Baca Penjabaran</button></td>
+                      <td className="p-2 space-x-1 whitespace-nowrap">
+                        <button onClick={() => setLaporanModal(h)} className="px-2.5 py-1 bg-orange-600 text-white rounded font-bold">Cetak PDF Resmi</button>
+                        <button onClick={() => unduhKartuPNG(h)} className="px-2.5 py-1 bg-emerald-800 text-white rounded font-bold">Unduh PNG</button>
+                      </td>
                     </tr>
                   );
                 })}</tbody>
               </table>
             </div>
-            {detailHasilModal && (
-              <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl space-y-2">
-                <div className="flex justify-between items-center border-b border-emerald-200 pb-2">
-                  <h4 className="font-bold text-sm text-emerald-950">Penjabaran Karakter Mendetail: {detailHasilModal.nama_peserta}</h4>
-                  <button onClick={() => setDetailHasilModal(null)} className="text-red-600 font-bold">Tutup [X]</button>
-                </div>
-                <p className="font-bold text-orange-800">{buatInterpretasiOtomatis(detailHasilModal.skor_dimensi || {}, detailHasilModal.metode_teori).rekomendasi}</p>
-                <div className="whitespace-pre-line bg-white p-3 rounded border leading-relaxed">
-                  {buatInterpretasiOtomatis(detailHasilModal.skor_dimensi || {}, detailHasilModal.metode_teori).narasi}
+
+            {laporanModal && (
+              <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50 overflow-y-auto">
+                <div className="bg-white max-w-3xl w-full rounded-xl p-6 shadow-2xl space-y-4 text-xs">
+                  <div className="flex justify-between items-center border-b-2 border-emerald-900 pb-3">
+                    <div className="flex items-center gap-3">
+                      <img src="/logo.png" alt="Logo" className="w-12 h-12 rounded-full border" />
+                      <div>
+                        <h3 className="font-extrabold text-base text-emerald-950">LAPORAN HASIL ASESMEN PSIKOLOGI & PEMETAAN POTENSI</h3>
+                        <p className="text-stone-600">Lembaga Asesmen & Pengembangan SDM — Pondok Pesantren Rubath Al Hikmah</p>
+                      </div>
+                    </div>
+                    <div className="space-x-2 print:hidden">
+                      <button onClick={() => window.print()} className="px-3 py-1.5 bg-emerald-900 text-white font-bold rounded">Print / Simpan PDF</button>
+                      <button onClick={() => setLaporanModal(null)} className="px-3 py-1.5 bg-red-600 text-white font-bold rounded">Tutup</button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 bg-stone-50 p-3 rounded border">
+                    <div><b>Nama Lengkap:</b> {laporanModal.nama_peserta}</div>
+                    <div><b>Nomor Identitas:</b> {laporanModal.identitas_id}</div>
+                    <div><b>Jenis Kelamin:</b> {laporanModal.jenis_kelamin || "-"}</div>
+                    <div><b>Kategori Peserta:</b> {laporanModal.kategori_peserta}</div>
+                    <div><b>Tanggal & Waktu Tes:</b> {new Date(laporanModal.created_at).toLocaleString("id-ID")}</div>
+                    <div><b>Durasi Pengerjaan:</b> {formatDurasi(laporanModal.durasi_detik || 0)} ({laporanModal.metode_teori})</div>
+                  </div>
+                  <table className="w-full text-left border-collapse border">
+                    <thead><tr className="bg-emerald-900 text-white"><th className="p-2 border">Dimensi Akademik & Arti</th><th className="p-2 border w-20 text-center">Skor</th><th className="p-2 border">Penjabaran & Interpretasi Psikologis</th></tr></thead>
+                    <tbody>{analisisHasilLengkap(laporanModal.skor_dimensi || {}, laporanModal.metode_teori, laporanModal.tujuan_asesmen || "").detailList.map((d, i) => (
+                      <tr key={i} className="border-b"><td className="p-2 border font-bold">{d.akademik}<br/><span className="font-normal text-emerald-800">({d.artiIndonesia})</span></td><td className="p-2 border text-center font-extrabold">{d.skor}%<br/><span className="text-[10px] font-normal">[{d.tingkat}]</span></td><td className="p-2 border">{d.penjelasan}</td></tr>
+                    ))}</tbody>
+                  </table>
+                  <div className="p-3 bg-orange-50 border border-orange-300 rounded">
+                    <p className="font-bold text-orange-950 mb-1">KESIMPULAN & REKOMENDASI LEMBAGA:</p>
+                    <p className="font-semibold">{analisisHasilLengkap(laporanModal.skor_dimensi || {}, laporanModal.metode_teori, laporanModal.tujuan_asesmen || "").rekomendasi}</p>
+                  </div>
+                  <div className="flex justify-end pt-4 text-center">
+                    <div className="w-56"><p>Mengetahui,</p><p className="font-bold mb-12">Ketua Tim Asesmen & Pengasuh Pondok</p><p className="border-t border-stone-800 pt-1 font-bold">Pondok Pesantren Rubath Al Hikmah</p></div>
+                  </div>
                 </div>
               </div>
             )}

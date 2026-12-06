@@ -39,10 +39,12 @@ export default function CatRubathAlHikmahPro() {
   const [newJudulInfo, setNewJudulInfo] = useState("");
   const [newIsiInfo, setNewIsiInfo] = useState("");
   const [newGuru, setNewGuru] = useState({ username: "", password: "", nama_guru: "", mapel_diampu: "" });
-  const [newPeserta, setNewPeserta] = useState({ nomor_ujian: "", pin_peserta: "", nama_santri: "", ruang_ujian: "Ruang 01", kategori_tes: "Ujian Formal Pondok Pesantren" });
+  const [newPeserta, setNewPeserta] = useState({ nomor_ujian: "", pin_peserta: "", nama_santri: "", kelas: "VII A", ruang_ujian: "Ruang 01", kategori_tes: "Ujian Formal Pondok Pesantren" });
   const [uploadKategori, setUploadKategori] = useState("Ujian Formal Pondok Pesantren");
   const [uploadMapel, setUploadMapel] = useState("Bahasa Indonesia");
   const [koreksiItem, setKoreksiItem] = useState<any>(null);
+  const [filterRuang, setFilterRuang] = useState("SEMUA");
+  const [filterKelas, setFilterKelas] = useState("SEMUA");
   const loadAll = async () => {
     const { data: c } = await supabase.from("pengaturan_pusat").select("*").eq("id", 1).single();
     if (c) { setCfg(c); setUploadKategori(c.kategori_aktif); setUploadMapel(c.mapel_aktif); }
@@ -54,12 +56,11 @@ export default function CatRubathAlHikmahPro() {
     if (g) setGuruList(g);
     const { data: p } = await supabase.from("peserta_ujian").select("*").order("id", { ascending: true });
     if (p) setPesertaList(p);
-    const { data: r } = await supabase.from("rekap_nilai").select("*").order("created_at", { ascending: false });
+    const { data: r } = await supabase.from("rekap_nilai").select("*").order("nilai", { ascending: false });
     if (r) setRekapNilai(r);
   };
 
   useEffect(() => { loadAll(); }, []);
-
   useEffect(() => {
     if (view !== "ujian") return;
     const t = setInterval(() => {
@@ -68,16 +69,12 @@ export default function CatRubathAlHikmahPro() {
     return () => clearInterval(t);
   }, [view]);
 
-  const formatSoalRapi = (teks: string) => {
-    return teks
-      .replace(/^KUNCI(\s+JAWABAN)?\s*[:=-].*$/gim, "")
-      .replace(/([^\n])\s*([a-e]\.\s+[A-Z0-9])/g, "$1\n   $2")
-      .trim();
-  };
+  const formatSoalRapi = (teks: string) => teks.replace(/^KUNCI(\s+JAWABAN)?\s*[:=-].*$/gim, "").replace(/([^\n])\s*([a-e]\.\s+[A-Z0-9])/g, "$1\n   $2").trim();
+
   const handleLoginPeserta = async () => {
-    if (cfg.status_ujian !== "DIBUKA") return alert("Sesi ujian saat ini sedang DITUTUP oleh Operator.");
+    if (cfg.status_ujian !== "DIBUKA") return alert("Sesi ujian saat ini DITUTUP.");
     if (!noUjian || !pinPeserta || !pinRuangInput) return alert("Lengkapi Nomor Ujian, PIN Peserta, dan PIN Ruang!");
-    if (pinRuangInput.trim() !== cfg.pin_ruang.trim()) return alert("PIN Ruang Ujian salah! Silakan cek papan pengawas ruang.");
+    if (pinRuangInput.trim() !== cfg.pin_ruang.trim()) return alert("PIN Ruang salah!");
     const { data: peserta } = await supabase.from("peserta_ujian").select("*").eq("nomor_ujian", noUjian.trim()).eq("pin_peserta", pinPeserta.trim()).single();
     if (!peserta) return alert("Nomor Ujian atau PIN Peserta tidak terdaftar!");
     let soalAktif = allQuestions.filter((q) => q.kategori === cfg.kategori_aktif && q.mapel.toLowerCase() === cfg.mapel_aktif.toLowerCase() && q.is_selected !== false);
@@ -92,8 +89,7 @@ export default function CatRubathAlHikmahPro() {
     const soalEssai = examQuestions.filter((q) => q.tipe === "ESSAY");
     let benarPG = 0;
     soalPG.forEach((q) => { if ((answers[q.id] || "").trim().toUpperCase() === q.kunci.trim().toUpperCase()) benarPG += 1; });
-    let rasioEssaiTotal = 0;
-    const detailEssai: any[] = [];
+    let rasioEssaiTotal = 0; const detailEssai: any[] = [];
     soalEssai.forEach((q) => {
       const jwb = (answers[q.id] || "").trim().toLowerCase();
       const subKunci = q.kunci.split("|").map((s: string) => s.trim()).filter(Boolean);
@@ -112,46 +108,60 @@ export default function CatRubathAlHikmahPro() {
     let nilaiPG = 0, nilaiEssai = 0;
     if (soalPG.length > 0 && soalEssai.length === 0) nilaiPG = (benarPG / soalPG.length) * 100;
     else if (soalEssai.length > 0 && soalPG.length === 0) nilaiEssai = (rasioEssaiTotal / soalEssai.length) * 100;
-    else {
-      nilaiPG = soalPG.length > 0 ? (benarPG / soalPG.length) * cfg.bobot_pg : 0;
-      nilaiEssai = soalEssai.length > 0 ? (rasioEssaiTotal / soalEssai.length) * cfg.bobot_essai : 0;
-    }
+    else { nilaiPG = soalPG.length > 0 ? (benarPG / soalPG.length) * cfg.bobot_pg : 0; nilaiEssai = soalEssai.length > 0 ? (rasioEssaiTotal / soalEssai.length) * cfg.bobot_essai : 0; }
     const nilaiTotal = Math.round(nilaiPG + nilaiEssai);
-    await supabase.from("rekap_nilai").insert([{ nis: pesertaAktif.nomor_ujian, nama_santri: pesertaAktif.nama_santri, ruang_ujian: pesertaAktif.ruang_ujian, kategori: cfg.kategori_aktif, mapel: cfg.mapel_aktif, nilai_pg: Number(nilaiPG.toFixed(2)), nilai_essai: Number(nilaiEssai.toFixed(2)), nilai: nilaiTotal, detail_essai: detailEssai }]);
+    await supabase.from("rekap_nilai").insert([{ nis: pesertaAktif.nomor_ujian, nama_santri: pesertaAktif.nama_santri, kelas: pesertaAktif.kelas || "Umum", ruang_ujian: pesertaAktif.ruang_ujian, kategori: cfg.kategori_aktif, mapel: cfg.mapel_aktif, nilai_pg: Number(nilaiPG.toFixed(2)), nilai_essai: Number(nilaiEssai.toFixed(2)), nilai: nilaiTotal, detail_essai: detailEssai }]);
     setHasilAkhir({ benarPG, totalPG: soalPG.length, nilaiPG: nilaiPG.toFixed(1), nilaiEssai: nilaiEssai.toFixed(1), nilaiTotal });
     loadAll(); setView("hasil");
   };
+  const handleImportExcelGuru = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      const wb = XLSX.read(evt.target?.result, { type: "binary" });
+      const rows: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      const payload = rows.map((r) => ({ nama_guru: String(r.nama_guru || r.Nama || ""), mapel_diampu: String(r.mapel || r.Mapel || ""), username: String(r.username || r.Username || ""), password: String(r.password || r.Password || "") })).filter((x) => x.username && x.password);
+      if (payload.length === 0) return alert("Format Excel Guru salah! Gunakan kolom: nama_guru, mapel, username, password");
+      const { error } = await supabase.from("akun_guru").upsert(payload, { onConflict: "username" });
+      if (error) alert("Gagal import: " + error.message); else { alert(`Berhasil mengimpor ${payload.length} akun guru!`); loadAll(); }
+    };
+    reader.readAsBinaryString(file); e.target.value = "";
+  };
+
+  const handleImportExcelPeserta = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      const wb = XLSX.read(evt.target?.result, { type: "binary" });
+      const rows: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      const payload = rows.map((r) => ({ nomor_ujian: String(r.nomor_ujian || r.No_Ujian || ""), pin_peserta: String(r.pin_peserta || r.PIN || ""), nama_santri: String(r.nama_santri || r.Nama || ""), kelas: String(r.kelas || r.Kelas || "Umum"), ruang_ujian: String(r.ruang_ujian || r.Ruang || "Ruang 01"), kategori_tes: cfg.kategori_aktif })).filter((x) => x.nomor_ujian && x.pin_peserta);
+      if (payload.length === 0) return alert("Format Excel Peserta salah! Gunakan kolom: nomor_ujian, pin_peserta, nama_santri, kelas, ruang_ujian");
+      const { error } = await supabase.from("peserta_ujian").upsert(payload, { onConflict: "nomor_ujian" });
+      if (error) alert("Gagal import: " + error.message); else { alert(`Berhasil mengimpor ${payload.length} peserta ujian!`); loadAll(); }
+    };
+    reader.readAsBinaryString(file); e.target.value = "";
+  };
+
   const handleLoginStaff = () => {
     if (staffRole === "admin") {
-      if (staffUser === cfg.admin_user && staffPass === cfg.admin_pass) setView("admin");
-      else alert("ID atau Kata Sandi Operator Admin salah!");
+      if (staffUser === cfg.admin_user && staffPass === cfg.admin_pass) setView("admin"); else alert("ID/Sandi Admin salah!");
     } else {
       const g = guruList.find((x) => x.username === staffUser && x.password === staffPass);
-      if (g) { setGuruAktif(g); setUploadMapel(g.mapel_diampu); setView("guru"); }
-      else alert("Username atau Password Guru Mapel salah!");
+      if (g) { setGuruAktif(g); setUploadMapel(g.mapel_diampu); setView("guru"); } else alert("Username/Password Guru salah!");
     }
   };
 
   const handleUploadWord = async (e: React.ChangeEvent<HTMLInputElement>, targetKategori: string, targetMapel: string, uploader: string) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setLoading(true);
+    const file = e.target.files?.[0]; if (!file) return; setLoading(true);
     try {
       const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
       const doc = new DOMParser().parseFromString(result.value, "text/html");
-      const parsed: any[] = [];
-      let current: any = null, activeTipe: "PG" | "ESSAY" = "PG", activeArab = false;
+      const parsed: any[] = []; let current: any = null, activeTipe: "PG" | "ESSAY" = "PG", activeArab = false;
       const prosesBlok = (text: string, imgSrc: string | null) => {
-        if (/^\[?(PG|PG-ARAB|ESSAI|ESSAY)\]?$/i.test(text)) {
-          if (current) { parsed.push(current); current = null; }
-          const clean = text.replace(/[\[\]]/g, "").toUpperCase();
-          activeTipe = clean.startsWith("ESS") ? "ESSAY" : "PG"; activeArab = clean === "PG-ARAB"; return;
-        }
+        if (/^\[?(PG|PG-ARAB|ESSAI|ESSAY)\]?$/i.test(text)) { if (current) { parsed.push(current); current = null; } const clean = text.replace(/[\[\]]/g, "").toUpperCase(); activeTipe = clean.startsWith("ESS") ? "ESSAY" : "PG"; activeArab = clean === "PG-ARAB"; return; }
         if (/^(\d+[\.\)]\s*|\[(PG|PG-ARAB|ESSAI|ESSAY)\]\s*)/i.test(text) && !/^[A-D]\s*[\.\)]/i.test(text)) {
           if (current) parsed.push(current);
-          if (/^\[PG-ARAB\]/i.test(text)) { activeTipe = "PG"; activeArab = true; }
-          else if (/^\[(ESSAI|ESSAY)\]/i.test(text)) { activeTipe = "ESSAY"; activeArab = false; }
-          else if (/^\[PG\]/i.test(text)) { activeTipe = "PG"; activeArab = false; }
+          if (/^\[PG-ARAB\]/i.test(text)) { activeTipe = "PG"; activeArab = true; } else if (/^\[(ESSAI|ESSAY)\]/i.test(text)) { activeTipe = "ESSAY"; activeArab = false; } else if (/^\[PG\]/i.test(text)) { activeTipe = "PG"; activeArab = false; }
           current = { kategori: targetKategori, mapel: targetMapel, tipe: activeTipe, arab: activeArab, pertanyaan: text.replace(/^\[(PG|PG-ARAB|ESSAI|ESSAY)\]\s*/i, "").replace(/^\d+[\.\)]\s*/, ""), gambar_url: imgSrc, opsi_a: "", opsi_b: "", opsi_c: "", opsi_d: "", kunci: "", guru_uploader: uploader, is_selected: true };
         } else if (current) {
           if (imgSrc) current.gambar_url = imgSrc;
@@ -164,35 +174,22 @@ export default function CatRubathAlHikmahPro() {
         }
       };
       Array.from(doc.body.children).forEach((el) => {
-        if (el.tagName === "OL" || el.tagName === "UL") {
-          Array.from(el.querySelectorAll("li")).forEach((li, idx) => {
-            const txt = li.textContent?.trim() || "";
-            const isOpsi = /^[A-D]\s*[\.\)]/i.test(txt) || /^KUNCI/i.test(txt);
-            prosesBlok(isOpsi ? txt : `${idx + 1}. ${txt}`, li.querySelector("img")?.getAttribute("src") || null);
-          });
-        } else prosesBlok(el.textContent?.trim() || "", el.querySelector("img")?.getAttribute("src") || null);
+        if (el.tagName === "OL" || el.tagName === "UL") Array.from(el.querySelectorAll("li")).forEach((li, idx) => { const txt = li.textContent?.trim() || ""; const isOpsi = /^[A-D]\s*[\.\)]/i.test(txt) || /^KUNCI/i.test(txt); prosesBlok(isOpsi ? txt : `${idx + 1}. ${txt}`, li.querySelector("img")?.getAttribute("src") || null); });
+        else prosesBlok(el.textContent?.trim() || "", el.querySelector("img")?.getAttribute("src") || null);
       });
       if (current) parsed.push(current);
       if (parsed.length === 0) alert("Format tidak terbaca.");
-      else {
-        const { error } = await supabase.from("soal_ujian").insert(parsed);
-        if (error) alert("Gagal: " + error.message);
-        else { alert(`Berhasil mengunggah ${parsed.length} soal!`); loadAll(); }
-      }
+      else { const { error } = await supabase.from("soal_ujian").insert(parsed); if (error) alert("Gagal: " + error.message); else { alert(`Berhasil mengunggah ${parsed.length} soal!`); loadAll(); } }
     } finally { setLoading(false); e.target.value = ""; }
   };
 
-  const simpanPengaturanPusat = async () => {
-    const { error } = await supabase.from("pengaturan_pusat").update(cfg).eq("id", 1);
-    if (error) alert("Gagal: " + error.message); else { alert("Pengaturan tersimpan!"); loadAll(); }
-  };
-
+  const simpanPengaturanPusat = async () => { const { error } = await supabase.from("pengaturan_pusat").update(cfg).eq("id", 1); if (error) alert(error.message); else { alert("Pengaturan tersimpan!"); loadAll(); } };
+  const rekapTersaring = [...rekapNilai].filter((r) => (filterRuang === "SEMUA" || r.ruang_ujian === filterRuang) && (filterKelas === "SEMUA" || (r.kelas || "Umum") === filterKelas)).sort((a, b) => Number(b.nilai) - Number(a.nilai));
   const handleDownloadExcel = () => {
-    const rows = rekapNilai.map((r, i) => ({ No: i + 1, No_Ujian: r.nis, Nama: r.nama_santri, Ruang: r.ruang_ujian, Mapel: r.mapel, PG: r.nilai_pg, Essai: r.nilai_essai, Total: r.nilai, Ket: r.nilai >= cfg.kkm ? "LULUS" : "REMEDIAL" }));
+    const rows = rekapTersaring.map((r, i) => ({ Peringkat: i + 1, No_Ujian: r.nis, Nama_Santri: r.nama_santri, Kelas: r.kelas || "Umum", Ruang: r.ruang_ujian, Mapel: r.mapel, PG: r.nilai_pg, Essai: r.nilai_essai, Nilai_Akhir: r.nilai, Ket: r.nilai >= cfg.kkm ? "LULUS" : "REMEDIAL" }));
     const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Rekap"); XLSX.writeFile(wb, "Rekap_CAT_Rubath_Al_Hikmah.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Ranking_CAT"); XLSX.writeFile(wb, `Ranking_CAT_${filterKelas}_${filterRuang}.xlsx`);
   };
-
   const formatWaktu = (d: number) => `${String(Math.floor(d / 60)).padStart(2, "0")}:${String(d % 60).padStart(2, "0")}`;
   return (
     <div className="min-h-screen bg-stone-100 text-stone-800 font-sans">
@@ -212,9 +209,7 @@ export default function CatRubathAlHikmahPro() {
         {view === "portal" && (
           <div className="grid md:grid-cols-5 gap-6 mt-2">
             <div className="md:col-span-3 bg-white p-6 rounded-xl shadow border">
-              <div className="flex gap-2 border-b pb-3 mb-4 overflow-x-auto">
-                {infoList.map((inf, idx) => (<button key={inf.id} onClick={() => setActiveInfoIdx(idx)} className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${activeInfoIdx === idx ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>{inf.judul_fitur}</button>))}
-              </div>
+              <div className="flex gap-2 border-b pb-3 mb-4 overflow-x-auto">{infoList.map((inf, idx) => (<button key={inf.id} onClick={() => setActiveInfoIdx(idx)} className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${activeInfoIdx === idx ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>{inf.judul_fitur}</button>))}</div>
               {infoList[activeInfoIdx] && (<div><h3 className="text-base font-bold text-emerald-950 mb-2">{infoList[activeInfoIdx].judul_fitur}</h3><div className="text-sm whitespace-pre-line bg-stone-50 p-4 rounded-lg border">{infoList[activeInfoIdx].isi_fitur}</div></div>)}
               <div className="mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs flex justify-between"><span>Aktif: <b>{cfg.kategori_aktif} ({cfg.mapel_aktif})</b></span><span>Status: <b>{cfg.status_ujian}</b></span></div>
             </div>
@@ -230,7 +225,7 @@ export default function CatRubathAlHikmahPro() {
         {view === "ujian" && examQuestions[currentIdx] && (
           <div className="space-y-4">
             <div className="bg-white p-3.5 rounded-xl shadow border flex flex-wrap justify-between items-center gap-2 text-xs">
-              <div>Peserta: <b>{pesertaAktif?.nama_santri}</b> ({pesertaAktif?.nomor_ujian}) • <b>{pesertaAktif?.ruang_ujian}</b></div>
+              <div>Peserta: <b>{pesertaAktif?.nama_santri}</b> ({pesertaAktif?.nomor_ujian}) • Kelas: <b>{pesertaAktif?.kelas || "Umum"}</b> • <b>{pesertaAktif?.ruang_ujian}</b></div>
               <div className="font-mono text-base font-extrabold text-white bg-orange-600 px-4 py-1 rounded-lg">WAKTU: {formatWaktu(sisaDetik)}</div>
             </div>
             <div className="grid md:grid-cols-4 gap-4">
@@ -260,7 +255,7 @@ export default function CatRubathAlHikmahPro() {
         {view === "hasil" && hasilAkhir && (
           <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow border text-center mt-6">
             <h2 className="text-xl font-bold">{pesertaAktif?.nama_santri}</h2>
-            <p className="text-xs text-stone-500 mb-4">{pesertaAktif?.nomor_ujian} • {pesertaAktif?.ruang_ujian}</p>
+            <p className="text-xs text-stone-500 mb-4">{pesertaAktif?.nomor_ujian} • Kelas {pesertaAktif?.kelas} • {pesertaAktif?.ruang_ujian}</p>
             {cfg.tampil_nilai_langsung ? (<div className="p-4 bg-emerald-50 border rounded-xl mb-4"><p className="text-xs font-bold">NILAI AKHIR</p><p className="text-5xl font-extrabold text-emerald-950">{hasilAkhir.nilaiTotal}</p><p className="text-xs mt-1">PG: {hasilAkhir.nilaiPG} | Essai: {hasilAkhir.nilaiEssai}</p></div>) : (<p className="p-4 bg-stone-100 rounded text-xs mb-4">Jawaban tersimpan.</p>)}
             <button onClick={() => setView("portal")} className="w-full py-2.5 bg-emerald-900 text-white rounded-lg text-xs font-bold">Selesai & Keluar</button>
           </div>
@@ -288,14 +283,14 @@ export default function CatRubathAlHikmahPro() {
         {view === "admin" && (
           <div className="space-y-4">
             <div className="bg-white p-3 rounded-xl shadow border flex flex-wrap justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Aktif" }, { id: 5, l: "5. Guru & Peserta" }, { id: 6, l: "6. Rekap" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
+              <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Aktif" }, { id: 5, l: "5. Guru & Peserta" }, { id: 6, l: "6. Ranking" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
               <button onClick={() => setView("portal")} className="px-3 py-1.5 bg-red-600 text-white rounded text-xs font-bold">Logout</button>
             </div>
             {adminTab === 1 && (
               <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
                 <div className="grid md:grid-cols-2 gap-3"><input value={cfg.nama_pondok} onChange={(e) => setCfg({ ...cfg, nama_pondok: e.target.value })} placeholder="Nama Pondok" className="border p-2 rounded" /><input value={cfg.sub_judul} onChange={(e) => setCfg({ ...cfg, sub_judul: e.target.value })} placeholder="Sub Judul" className="border p-2 rounded" /><input value={cfg.admin_user} onChange={(e) => setCfg({ ...cfg, admin_user: e.target.value })} placeholder="ID Admin" className="border p-2 rounded" /><input value={cfg.admin_pass} onChange={(e) => setCfg({ ...cfg, admin_pass: e.target.value })} placeholder="Pass Admin" className="border p-2 rounded" /></div>
                 <button onClick={simpanPengaturanPusat} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Simpan Pengaturan</button>
-                <div className="grid md:grid-cols-3 gap-2 pt-3 border-t"><input value={newJudulInfo} onChange={(e) => setNewJudulInfo(e.target.value)} placeholder="Judul Menu Portal" className="border p-2 rounded" /><input value={newIsiInfo} onChange={(e) => setNewIsiInfo(e.target.value)} placeholder="Isi Tata Tertib / Panduan" className="border p-2 rounded" /><button onClick={async () => { if (!newJudulInfo) return; await supabase.from("info_portal").insert([{ judul_fitur: newJudulInfo, isi_fitur: newIsiInfo, urutan: infoList.length + 1 }]); setNewJudulInfo(""); setNewIsiInfo(""); loadAll(); }} className="bg-orange-600 text-white font-bold rounded px-3">+ Tambah Menu</button></div>
+                <div className="grid md:grid-cols-3 gap-2 pt-3 border-t"><input value={newJudulInfo} onChange={(e) => setNewJudulInfo(e.target.value)} placeholder="Judul Menu Portal" className="border p-2 rounded" /><input value={newIsiInfo} onChange={(e) => setNewIsiInfo(e.target.value)} placeholder="Isi Tata Tertib" className="border p-2 rounded" /><button onClick={async () => { if (!newJudulInfo) return; await supabase.from("info_portal").insert([{ judul_fitur: newJudulInfo, isi_fitur: newIsiInfo, urutan: infoList.length + 1 }]); setNewJudulInfo(""); setNewIsiInfo(""); loadAll(); }} className="bg-orange-600 text-white font-bold rounded px-3">+ Tambah</button></div>
                 {infoList.map((inf) => (<div key={inf.id} className="p-2 border rounded flex justify-between"><span><b>{inf.judul_fitur}:</b> {inf.isi_fitur}</span><button onClick={async () => { await supabase.from("info_portal").delete().eq("id", inf.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}
               </div>
             )}
@@ -303,8 +298,8 @@ export default function CatRubathAlHikmahPro() {
               <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
                 <div className="grid md:grid-cols-4 gap-3"><div><label>Bobot PG (%)</label><input type="number" value={cfg.bobot_pg} onChange={(e) => setCfg({ ...cfg, bobot_pg: Number(e.target.value), bobot_essai: 100 - Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label>Bobot Essai (%)</label><input type="number" value={cfg.bobot_essai} onChange={(e) => setCfg({ ...cfg, bobot_essai: Number(e.target.value), bobot_pg: 100 - Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label>KKM</label><input type="number" value={cfg.kkm} onChange={(e) => setCfg({ ...cfg, kkm: Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label>Tampil Nilai?</label><select value={cfg.tampil_nilai_langsung ? "1" : "0"} onChange={(e) => setCfg({ ...cfg, tampil_nilai_langsung: e.target.value === "1" })} className="w-full border p-2 rounded"><option value="1">Ya</option><option value="0">Tidak</option></select></div></div>
                 <button onClick={simpanPengaturanPusat} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Simpan Penilaian</button>
-                {rekapNilai.map((r) => (<div key={r.id} className="p-2 border rounded flex justify-between items-center"><span><b>{r.nama_santri}</b> ({r.mapel}) — PG: {r.nilai_pg} | Essai: {r.nilai_essai} | Total: <b>{r.nilai}</b></span><button onClick={() => setKoreksiItem(r)} className="px-2 py-1 bg-orange-600 text-white rounded">Koreksi Essai</button></div>))}
-                {koreksiItem && (<div className="p-3 bg-amber-50 border rounded space-y-2">{(koreksiItem.detail_essai || []).map((d: any, i: number) => (<div key={i} className="bg-white p-2 border"><b>Soal:</b> {d.pertanyaan}<br/><b>Jawab:</b> {d.jawaban_santri}</div>))}<input type="number" defaultValue={koreksiItem.nilai_essai} id="skorBaru" className="border p-1 w-24 mr-2" /><button onClick={async () => { const v = Number((document.getElementById("skorBaru") as HTMLInputElement).value); await supabase.from("rekap_nilai").update({ nilai_essai: v, nilai: Math.round(Number(koreksiItem.nilai_pg) + v) }).eq("id", koreksiItem.id); setKoreksiItem(null); loadAll(); }} className="px-3 py-1 bg-emerald-800 text-white rounded">Simpan Skor</button></div>)}
+                {rekapNilai.map((r) => (<div key={r.id} className="p-2 border rounded flex justify-between items-center"><span><b>{r.nama_santri}</b> ({r.kelas}) — Total: <b>{r.nilai}</b></span><button onClick={() => setKoreksiItem(r)} className="px-2 py-1 bg-orange-600 text-white rounded">Koreksi Essai</button></div>))}
+                {koreksiItem && (<div className="p-3 bg-amber-50 border rounded space-y-2">{(koreksiItem.detail_essai || []).map((d: any, i: number) => (<div key={i} className="bg-white p-2 border"><b>Soal:</b> {d.pertanyaan}<br/><b>Jawab:</b> {d.jawaban_santri}</div>))}<input type="number" defaultValue={koreksiItem.nilai_essai} id="skorBaru" className="border p-1 w-24 mr-2" /><button onClick={async () => { const v = Number((document.getElementById("skorBaru") as HTMLInputElement).value); await supabase.from("rekap_nilai").update({ nilai_essai: v, nilai: Math.round(Number(koreksiItem.nilai_pg) + v) }).eq("id", koreksiItem.id); setKoreksiItem(null); loadAll(); }} className="px-3 py-1 bg-emerald-800 text-white rounded">Simpan</button></div>)}
               </div>
             )}
             {adminTab === 3 && (
@@ -321,14 +316,37 @@ export default function CatRubathAlHikmahPro() {
             )}
             {adminTab === 5 && (
               <div className="grid md:grid-cols-2 gap-4 text-xs">
-                <div className="bg-white p-4 rounded-xl shadow border space-y-2"><h3 className="font-bold">Akun Guru Mapel</h3><input value={newGuru.nama_guru} onChange={(e) => setNewGuru({ ...newGuru, nama_guru: e.target.value })} placeholder="Nama Guru" className="w-full border p-2 rounded" /><input value={newGuru.mapel_diampu} onChange={(e) => setNewGuru({ ...newGuru, mapel_diampu: e.target.value })} placeholder="Mapel" className="w-full border p-2 rounded" /><input value={newGuru.username} onChange={(e) => setNewGuru({ ...newGuru, username: e.target.value })} placeholder="User" className="w-full border p-2 rounded" /><input value={newGuru.password} onChange={(e) => setNewGuru({ ...newGuru, password: e.target.value })} placeholder="Pass" className="w-full border p-2 rounded" /><button onClick={async () => { await supabase.from("akun_guru").insert([newGuru]); setNewGuru({ username: "", password: "", nama_guru: "", mapel_diampu: "" }); loadAll(); }} className="w-full py-2 bg-emerald-800 text-white font-bold rounded">+ Simpan Guru</button>{guruList.map((g) => (<div key={g.id} className="p-1.5 border-b flex justify-between"><span>{g.nama_guru} ({g.mapel_diampu})</span><button onClick={async () => { await supabase.from("akun_guru").delete().eq("id", g.id); loadAll(); }} className="text-red-600">Hapus</button></div>))}</div>
-                <div className="bg-white p-4 rounded-xl shadow border space-y-2"><h3 className="font-bold">Peserta Ujian & PIN</h3><input value={newPeserta.nomor_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, nomor_ujian: e.target.value })} placeholder="No. Ujian" className="w-full border p-2 rounded" /><input value={newPeserta.pin_peserta} onChange={(e) => setNewPeserta({ ...newPeserta, pin_peserta: e.target.value })} placeholder="PIN Peserta" className="w-full border p-2 rounded" /><input value={newPeserta.nama_santri} onChange={(e) => setNewPeserta({ ...newPeserta, nama_santri: e.target.value })} placeholder="Nama Santri" className="w-full border p-2 rounded" /><input value={newPeserta.ruang_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, ruang_ujian: e.target.value })} placeholder="Ruang" className="w-full border p-2 rounded" /><button onClick={async () => { await supabase.from("peserta_ujian").insert([newPeserta]); setNewPeserta({ nomor_ujian: "", pin_peserta: "", nama_santri: "", ruang_ujian: "Ruang 01", kategori_tes: "Ujian Formal Pondok Pesantren" }); loadAll(); }} className="w-full py-2 bg-orange-600 text-white font-bold rounded">+ Simpan Peserta</button>{pesertaList.map((p) => (<div key={p.id} className="p-1.5 border-b flex justify-between"><span>{p.nomor_ujian} - {p.nama_santri} ({p.ruang_ujian} | PIN:{p.pin_peserta})</span><button onClick={async () => { await supabase.from("peserta_ujian").delete().eq("id", p.id); loadAll(); }} className="text-red-600">Hapus</button></div>))}</div>
+                <div className="bg-white p-4 rounded-xl shadow border space-y-2">
+                  <h3 className="font-bold text-emerald-950">Akun Guru (Import Excel / Manual)</h3>
+                  <div className="p-2 bg-emerald-50 border rounded"><p className="font-bold mb-1">Excel (.xlsx): <code>nama_guru, mapel, username, password</code></p><input type="file" accept=".xlsx,.xls" onChange={handleImportExcelGuru} /></div>
+                  <input value={newGuru.nama_guru} onChange={(e) => setNewGuru({ ...newGuru, nama_guru: e.target.value })} placeholder="Nama Guru" className="w-full border p-2 rounded" />
+                  <input value={newGuru.mapel_diampu} onChange={(e) => setNewGuru({ ...newGuru, mapel_diampu: e.target.value })} placeholder="Mapel" className="w-full border p-2 rounded" />
+                  <div className="grid grid-cols-2 gap-2"><input value={newGuru.username} onChange={(e) => setNewGuru({ ...newGuru, username: e.target.value })} placeholder="User" className="border p-2 rounded" /><input value={newGuru.password} onChange={(e) => setNewGuru({ ...newGuru, password: e.target.value })} placeholder="Pass" className="border p-2 rounded" /></div>
+                  <button onClick={async () => { await supabase.from("akun_guru").insert([newGuru]); setNewGuru({ username: "", password: "", nama_guru: "", mapel_diampu: "" }); loadAll(); }} className="w-full py-2 bg-emerald-800 text-white font-bold rounded">+ Simpan Guru</button>
+                  <div className="max-h-36 overflow-y-auto divide-y border rounded">{guruList.map((g) => (<div key={g.id} className="p-1.5 flex justify-between"><span>{g.nama_guru} ({g.mapel_diampu})</span><button onClick={async () => { await supabase.from("akun_guru").delete().eq("id", g.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
+                </div>
+                <div className="bg-white p-4 rounded-xl shadow border space-y-2">
+                  <h3 className="font-bold text-orange-950">Peserta & Kelas (Import Excel / Manual)</h3>
+                  <div className="p-2 bg-orange-50 border rounded"><p className="font-bold mb-1">Excel (.xlsx): <code>nomor_ujian, pin_peserta, nama_santri, kelas, ruang_ujian</code></p><input type="file" accept=".xlsx,.xls" onChange={handleImportExcelPeserta} /></div>
+                  <div className="grid grid-cols-2 gap-2"><input value={newPeserta.nomor_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, nomor_ujian: e.target.value })} placeholder="No. Ujian" className="border p-2 rounded" /><input value={newPeserta.pin_peserta} onChange={(e) => setNewPeserta({ ...newPeserta, pin_peserta: e.target.value })} placeholder="PIN" className="border p-2 rounded" /></div>
+                  <input value={newPeserta.nama_santri} onChange={(e) => setNewPeserta({ ...newPeserta, nama_santri: e.target.value })} placeholder="Nama Santri" className="w-full border p-2 rounded" />
+                  <div className="grid grid-cols-2 gap-2"><input value={newPeserta.kelas} onChange={(e) => setNewPeserta({ ...newPeserta, kelas: e.target.value })} placeholder="Kelas" className="border p-2 rounded" /><input value={newPeserta.ruang_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, ruang_ujian: e.target.value })} placeholder="Ruang" className="border p-2 rounded" /></div>
+                  <button onClick={async () => { await supabase.from("peserta_ujian").insert([newPeserta]); setNewPeserta({ nomor_ujian: "", pin_peserta: "", nama_santri: "", kelas: "VII A", ruang_ujian: "Ruang 01", kategori_tes: "Ujian Formal Pondok Pesantren" }); loadAll(); }} className="w-full py-2 bg-orange-600 text-white font-bold rounded">+ Simpan Peserta</button>
+                  <div className="max-h-36 overflow-y-auto divide-y border rounded">{pesertaList.map((p) => (<div key={p.id} className="p-1.5 flex justify-between"><span>{p.nomor_ujian} • {p.nama_santri} [{p.kelas}]</span><button onClick={async () => { await supabase.from("peserta_ujian").delete().eq("id", p.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
+                </div>
               </div>
             )}
             {adminTab === 6 && (
-              <div className="bg-white p-5 rounded-xl shadow border text-xs">
-                <button onClick={handleDownloadExcel} className="mb-3 px-4 py-2 bg-emerald-800 text-white font-bold rounded">Download Excel (.xlsx)</button>
-                <table className="w-full text-left border-collapse"><thead><tr className="bg-stone-100 border-b"><th className="p-2">No</th><th className="p-2">Nama</th><th className="p-2">Ruang</th><th className="p-2">Mapel</th><th className="p-2">PG</th><th className="p-2">Essai</th><th className="p-2">Total</th></tr></thead><tbody>{rekapNilai.map((r) => (<tr key={r.id} className="border-b"><td className="p-2">{r.nis}</td><td className="p-2 font-bold">{r.nama_santri}</td><td className="p-2">{r.ruang_ujian}</td><td className="p-2">{r.mapel}</td><td className="p-2">{r.nilai_pg}</td><td className="p-2">{r.nilai_essai}</td><td className="p-2 font-bold text-emerald-900">{r.nilai}</td></tr>))}</tbody></table>
+              <div className="bg-white p-5 rounded-xl shadow border text-xs space-y-3">
+                <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-3">
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <span className="font-bold">Filter Ranking:</span>
+                    <select value={filterKelas} onChange={(e) => setFilterKelas(e.target.value)} className="border p-1.5 rounded font-semibold"><option value="SEMUA">Semua Kelas</option>{Array.from(new Set(rekapNilai.map((x) => x.kelas || "Umum"))).map((k) => (<option key={k} value={k}>Kelas {k}</option>))}</select>
+                    <select value={filterRuang} onChange={(e) => setFilterRuang(e.target.value)} className="border p-1.5 rounded font-semibold"><option value="SEMUA">Semua Ruang</option>{Array.from(new Set(rekapNilai.map((x) => x.ruang_ujian))).map((r) => (<option key={r} value={r}>{r}</option>))}</select>
+                  </div>
+                  <button onClick={handleDownloadExcel} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Download Ranking Excel (.xlsx)</button>
+                </div>
+                <table className="w-full text-left border-collapse"><thead><tr className="bg-stone-100 border-b"><th className="p-2">Rank</th><th className="p-2">No. Ujian</th><th className="p-2">Nama Santri</th><th className="p-2">Kelas</th><th className="p-2">Ruang</th><th className="p-2">Mapel</th><th className="p-2">Total</th><th className="p-2">Status</th></tr></thead><tbody>{rekapTersaring.map((r, idx) => (<tr key={r.id} className="border-b"><td className="p-2 font-bold text-orange-700">#{idx + 1}</td><td className="p-2">{r.nis}</td><td className="p-2 font-bold">{r.nama_santri}</td><td className="p-2 font-semibold">{r.kelas || "Umum"}</td><td className="p-2">{r.ruang_ujian}</td><td className="p-2">{r.mapel}</td><td className="p-2 font-extrabold text-emerald-900">{r.nilai}</td><td className="p-2 font-bold">{r.nilai >= cfg.kkm ? "LULUS" : "REMEDIAL"}</td></tr>))}</tbody></table>
               </div>
             )}
           </div>

@@ -4,236 +4,333 @@ import * as XLSX from "xlsx";
 import mammoth from "mammoth";
 import { supabase } from "@/lib/supabase";
 
-type Question = {
-  id: number; kategori: string; mapel: string; tipe: "PG" | "ESSAY";
-  arab: boolean; pertanyaan: string; gambar_url?: string | null;
-  opsi_a?: string; opsi_b?: string; opsi_c?: string; opsi_d?: string; kunci: string;
-};
-
-export default function CatRubathAlHikmah() {
-  const [role, setRole] = useState<"home" | "ujian" | "admin" | "hasil">("home");
-  const [namaPondok, setNamaPondok] = useState("PONDOK PESANTREN RUBATH AL HIKMAH");
-  const [kategori, setKategori] = useState("Ujian Diniyyah");
-  const [mapel, setMapel] = useState("Umum");
-  const [namaSantri, setNamaSantri] = useState("");
-  const [nis, setNis] = useState("");
-  const [durasiMenit, setDurasiMenit] = useState(30);
-  const [sisaDetik, setSisaDetik] = useState(1800);
-  const [questions, setQuestions] = useState<Question[]>([]);
+export default function CatRubathAlHikmahPro() {
+  const [view, setView] = useState<"portal" | "ujian" | "hasil" | "login_staff" | "admin" | "guru">("portal");
+  const [adminTab, setAdminTab] = useState<number>(1);
+  const [cfg, setCfg] = useState<any>({
+    nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
+    sub_judul: "Sistem Ujian Berbasis Komputer & Mobile (CAT)",
+    admin_user: "admin", admin_pass: "rubath2026",
+    kategori_aktif: "Ujian Formal Pondok Pesantren", mapel_aktif: "Bahasa Indonesia",
+    pin_ruang: "123456", durasi_menit: 60, acak_soal: false, status_ujian: "DIBUKA",
+    bobot_pg: 70, bobot_essai: 30, kkm: 75, tampil_nilai_langsung: true
+  });
+  const [infoList, setInfoList] = useState<any[]>([]);
+  const [activeInfoIdx, setActiveInfoIdx] = useState(0);
+  const [allQuestions, setAllQuestions] = useState<any[]>([]);
+  const [guruList, setGuruList] = useState<any[]>([]);
+  const [pesertaList, setPesertaList] = useState<any[]>([]);
+  const [rekapNilai, setRekapNilai] = useState<any[]>([]);
+  const [noUjian, setNoUjian] = useState("");
+  const [pinPeserta, setPinPeserta] = useState("");
+  const [pinRuangInput, setPinRuangInput] = useState("");
+  const [pesertaAktif, setPesertaAktif] = useState<any>(null);
+  const [staffRole, setStaffRole] = useState<"admin" | "guru">("admin");
+  const [staffUser, setStaffUser] = useState("");
+  const [staffPass, setStaffPass] = useState("");
+  const [guruAktif, setGuruAktif] = useState<any>(null);
+  const [examQuestions, setExamQuestions] = useState<any[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, string>>({});
-  const [skorAkhir, setSkorAkhir] = useState<number | null>(null);
-  const [rekapNilai, setRekapNilai] = useState<any[]>([]);
+  const [raguList, setRaguList] = useState<Record<number, boolean>>({});
+  const [sisaDetik, setSisaDetik] = useState(3600);
+  const [hasilAkhir, setHasilAkhir] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-
-  const loadData = async () => {
-    const { data: qData } = await supabase.from("soal_ujian").select("*").order("id", { ascending: true });
-    if (qData && qData.length > 0) setQuestions(qData);
-    const { data: nData } = await supabase.from("rekap_nilai").select("*").order("created_at", { ascending: false });
-    if (nData) setRekapNilai(nData);
+  const [newJudulInfo, setNewJudulInfo] = useState("");
+  const [newIsiInfo, setNewIsiInfo] = useState("");
+  const [newGuru, setNewGuru] = useState({ username: "", password: "", nama_guru: "", mapel_diampu: "" });
+  const [newPeserta, setNewPeserta] = useState({ nomor_ujian: "", pin_peserta: "", nama_santri: "", ruang_ujian: "Ruang 01", kategori_tes: "Ujian Formal Pondok Pesantren" });
+  const [uploadKategori, setUploadKategori] = useState("Ujian Formal Pondok Pesantren");
+  const [uploadMapel, setUploadMapel] = useState("Bahasa Indonesia");
+  const [koreksiItem, setKoreksiItem] = useState<any>(null);
+  const loadAll = async () => {
+    const { data: c } = await supabase.from("pengaturan_pusat").select("*").eq("id", 1).single();
+    if (c) { setCfg(c); setUploadKategori(c.kategori_aktif); setUploadMapel(c.mapel_aktif); }
+    const { data: inf } = await supabase.from("info_portal").select("*").order("urutan", { ascending: true });
+    if (inf) setInfoList(inf);
+    const { data: q } = await supabase.from("soal_ujian").select("*").order("id", { ascending: true });
+    if (q) setAllQuestions(q);
+    const { data: g } = await supabase.from("akun_guru").select("*").order("id", { ascending: true });
+    if (g) setGuruList(g);
+    const { data: p } = await supabase.from("peserta_ujian").select("*").order("id", { ascending: true });
+    if (p) setPesertaList(p);
+    const { data: r } = await supabase.from("rekap_nilai").select("*").order("created_at", { ascending: false });
+    if (r) setRekapNilai(r);
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => { loadAll(); }, []);
 
   useEffect(() => {
-    if (role !== "ujian") return;
-    const timer = setInterval(() => {
-      setSisaDetik((prev) => { if (prev <= 1) { clearInterval(timer); hitungNilai(); return 0; } return prev - 1; });
+    if (view !== "ujian") return;
+    const t = setInterval(() => {
+      setSisaDetik((prev) => { if (prev <= 1) { clearInterval(t); selesaikanUjian(true); return 0; } return prev - 1; });
     }, 1000);
-    return () => clearInterval(timer);
-  }, [role]);
-  const mulaiUjian = () => {
-    if (!namaSantri || !nis) return alert("Isi Nama Santri dan NIS terlebih dahulu!");
-    const soalKategori = questions.filter((q) => q.kategori === kategori);
-    if (soalKategori.length === 0) return alert(`Belum ada soal di database untuk kategori "${kategori}". Silakan unggah lewat Dashboard Admin.`);
-    setQuestions(soalKategori);
-    setSisaDetik(durasiMenit * 60); setAnswers({}); setCurrentIdx(0); setRole("ujian");
+    return () => clearInterval(t);
+  }, [view]);
+
+  const formatSoalRapi = (teks: string) => {
+    return teks
+      .replace(/^KUNCI(\s+JAWABAN)?\s*[:=-].*$/gim, "")
+      .replace(/([^\n])\s*([a-e]\.\s+[A-Z0-9])/g, "$1\n   $2")
+      .trim();
+  };
+  const handleLoginPeserta = async () => {
+    if (cfg.status_ujian !== "DIBUKA") return alert("Sesi ujian saat ini sedang DITUTUP oleh Operator.");
+    if (!noUjian || !pinPeserta || !pinRuangInput) return alert("Lengkapi Nomor Ujian, PIN Peserta, dan PIN Ruang!");
+    if (pinRuangInput.trim() !== cfg.pin_ruang.trim()) return alert("PIN Ruang Ujian salah! Silakan cek papan pengawas ruang.");
+    const { data: peserta } = await supabase.from("peserta_ujian").select("*").eq("nomor_ujian", noUjian.trim()).eq("pin_peserta", pinPeserta.trim()).single();
+    if (!peserta) return alert("Nomor Ujian atau PIN Peserta tidak terdaftar!");
+    let soalAktif = allQuestions.filter((q) => q.kategori === cfg.kategori_aktif && q.mapel.toLowerCase() === cfg.mapel_aktif.toLowerCase() && q.is_selected !== false);
+    if (soalAktif.length === 0) return alert(`Belum ada soal aktif untuk mapel ${cfg.mapel_aktif}.`);
+    if (cfg.acak_soal) soalAktif = [...soalAktif].sort(() => Math.random() - 0.5);
+    setPesertaAktif(peserta); setExamQuestions(soalAktif); setAnswers({}); setRaguList({}); setCurrentIdx(0); setSisaDetik(cfg.durasi_menit * 60); setView("ujian");
   };
 
-  const hitungNilai = async () => {
-    let benar = 0;
-    questions.forEach((q) => {
+  const selesaikanUjian = async (otomatis = false) => {
+    if (!otomatis && !confirm("Yakin ingin mengakhiri ujian dan mengirim jawaban?")) return;
+    const soalPG = examQuestions.filter((q) => q.tipe === "PG");
+    const soalEssai = examQuestions.filter((q) => q.tipe === "ESSAY");
+    let benarPG = 0;
+    soalPG.forEach((q) => { if ((answers[q.id] || "").trim().toUpperCase() === q.kunci.trim().toUpperCase()) benarPG += 1; });
+    let rasioEssaiTotal = 0;
+    const detailEssai: any[] = [];
+    soalEssai.forEach((q) => {
       const jwb = (answers[q.id] || "").trim().toLowerCase();
-      if (q.tipe === "PG" && jwb.toUpperCase() === q.kunci.toUpperCase()) benar += 1;
-      else if (q.tipe === "ESSAY") {
-        const keywords = q.kunci.toLowerCase().split(",");
-        const cocok = keywords.filter((k) => jwb.includes(k.trim())).length;
-        if (cocok > 0) benar += cocok / keywords.length;
+      const subKunci = q.kunci.split("|").map((s: string) => s.trim()).filter(Boolean);
+      let skorItem = 0;
+      if (subKunci.length > 1) {
+        let cocokSub = 0;
+        subKunci.forEach((sk: string) => { if (sk.toLowerCase().split(",").some((k) => jwb.includes(k.trim()))) cocokSub += 1; });
+        skorItem = cocokSub / subKunci.length;
+      } else {
+        const kata = q.kunci.toLowerCase().split(",").map((k: string) => k.trim()).filter(Boolean);
+        skorItem = kata.length > 0 ? kata.filter((k: string) => jwb.includes(k)).length / kata.length : 0;
       }
+      rasioEssaiTotal += skorItem;
+      detailEssai.push({ id: q.id, pertanyaan: q.pertanyaan, jawaban_santri: answers[q.id] || "(Kosong)", kunci: q.kunci, rasio: skorItem });
     });
-    const finalScore = Math.round((benar / questions.length) * 100);
-    setSkorAkhir(finalScore);
-    await supabase.from("rekap_nilai").insert([{ nis, nama_santri: namaSantri, kategori, mapel, nilai: finalScore }]);
-    loadData();
-    setRole("hasil");
+    let nilaiPG = 0, nilaiEssai = 0;
+    if (soalPG.length > 0 && soalEssai.length === 0) nilaiPG = (benarPG / soalPG.length) * 100;
+    else if (soalEssai.length > 0 && soalPG.length === 0) nilaiEssai = (rasioEssaiTotal / soalEssai.length) * 100;
+    else {
+      nilaiPG = soalPG.length > 0 ? (benarPG / soalPG.length) * cfg.bobot_pg : 0;
+      nilaiEssai = soalEssai.length > 0 ? (rasioEssaiTotal / soalEssai.length) * cfg.bobot_essai : 0;
+    }
+    const nilaiTotal = Math.round(nilaiPG + nilaiEssai);
+    await supabase.from("rekap_nilai").insert([{ nis: pesertaAktif.nomor_ujian, nama_santri: pesertaAktif.nama_santri, ruang_ujian: pesertaAktif.ruang_ujian, kategori: cfg.kategori_aktif, mapel: cfg.mapel_aktif, nilai_pg: Number(nilaiPG.toFixed(2)), nilai_essai: Number(nilaiEssai.toFixed(2)), nilai: nilaiTotal, detail_essai: detailEssai }]);
+    setHasilAkhir({ benarPG, totalPG: soalPG.length, nilaiPG: nilaiPG.toFixed(1), nilaiEssai: nilaiEssai.toFixed(1), nilaiTotal });
+    loadAll(); setView("hasil");
+  };
+  const handleLoginStaff = () => {
+    if (staffRole === "admin") {
+      if (staffUser === cfg.admin_user && staffPass === cfg.admin_pass) setView("admin");
+      else alert("ID atau Kata Sandi Operator Admin salah!");
+    } else {
+      const g = guruList.find((x) => x.username === staffUser && x.password === staffPass);
+      if (g) { setGuruAktif(g); setUploadMapel(g.mapel_diampu); setView("guru"); }
+      else alert("Username atau Password Guru Mapel salah!");
+    }
   };
 
-  const handleUploadWord = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadWord = async (e: React.ChangeEvent<HTMLInputElement>, targetKategori: string, targetMapel: string, uploader: string) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setLoading(true);
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const result = await mammoth.convertToHtml({ arrayBuffer });
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(result.value, "text/html");
-      const elements = Array.from(doc.body.children);
+      const result = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+      const doc = new DOMParser().parseFromString(result.value, "text/html");
       const parsed: any[] = [];
-      let current: any = null;
-
-      elements.forEach((el) => {
-        const text = el.textContent?.trim() || "";
-        const img = el.querySelector("img");
-        if (text.startsWith("[PG]") || text.startsWith("[PG-ARAB]") || text.startsWith("[ESSAY]")) {
+      let current: any = null, activeTipe: "PG" | "ESSAY" = "PG", activeArab = false;
+      const prosesBlok = (text: string, imgSrc: string | null) => {
+        if (/^\[?(PG|PG-ARAB|ESSAI|ESSAY)\]?$/i.test(text)) {
+          if (current) { parsed.push(current); current = null; }
+          const clean = text.replace(/[\[\]]/g, "").toUpperCase();
+          activeTipe = clean.startsWith("ESS") ? "ESSAY" : "PG"; activeArab = clean === "PG-ARAB"; return;
+        }
+        if (/^(\d+[\.\)]\s*|\[(PG|PG-ARAB|ESSAI|ESSAY)\]\s*)/i.test(text) && !/^[A-D]\s*[\.\)]/i.test(text)) {
           if (current) parsed.push(current);
-          const isArab = text.startsWith("[PG-ARAB]");
-          const isEssay = text.startsWith("[ESSAY]");
-          current = {
-            kategori, mapel, tipe: isEssay ? "ESSAY" : "PG", arab: isArab,
-            pertanyaan: text.replace(/^\[(PG|PG-ARAB|ESSAY)\]\s*/i, ""),
-            gambar_url: null, opsi_a: "", opsi_b: "", opsi_c: "", opsi_d: "", kunci: ""
-          };
+          if (/^\[PG-ARAB\]/i.test(text)) { activeTipe = "PG"; activeArab = true; }
+          else if (/^\[(ESSAI|ESSAY)\]/i.test(text)) { activeTipe = "ESSAY"; activeArab = false; }
+          else if (/^\[PG\]/i.test(text)) { activeTipe = "PG"; activeArab = false; }
+          current = { kategori: targetKategori, mapel: targetMapel, tipe: activeTipe, arab: activeArab, pertanyaan: text.replace(/^\[(PG|PG-ARAB|ESSAI|ESSAY)\]\s*/i, "").replace(/^\d+[\.\)]\s*/, ""), gambar_url: imgSrc, opsi_a: "", opsi_b: "", opsi_c: "", opsi_d: "", kunci: "", guru_uploader: uploader, is_selected: true };
         } else if (current) {
-          if (img) current.gambar_url = img.getAttribute("src");
-          else if (/^A\./i.test(text)) current.opsi_a = text;
-          else if (/^B\./i.test(text)) current.opsi_b = text;
-          else if (/^C\./i.test(text)) current.opsi_c = text;
-          else if (/^D\./i.test(text)) current.opsi_d = text;
-          else if (/^KUNCI:/i.test(text)) current.kunci = text.replace(/^KUNCI:\s*/i, "").trim();
+          if (imgSrc) current.gambar_url = imgSrc;
+          else if (current.tipe === "PG" && /^A\s*[\.\)]/i.test(text)) current.opsi_a = text;
+          else if (current.tipe === "PG" && /^B\s*[\.\)]/i.test(text)) current.opsi_b = text;
+          else if (current.tipe === "PG" && /^C\s*[\.\)]/i.test(text)) current.opsi_c = text;
+          else if (current.tipe === "PG" && /^D\s*[\.\)]/i.test(text)) current.opsi_d = text;
+          else if (/^KUNCI(\s+JAWABAN)?\s*[:=-]/i.test(text)) current.kunci = text.replace(/^KUNCI(\s+JAWABAN)?\s*[:=-]\s*/i, "").trim();
           else if (text) current.pertanyaan += "\n" + text;
         }
+      };
+      Array.from(doc.body.children).forEach((el) => {
+        if (el.tagName === "OL" || el.tagName === "UL") {
+          Array.from(el.querySelectorAll("li")).forEach((li, idx) => {
+            const txt = li.textContent?.trim() || "";
+            const isOpsi = /^[A-D]\s*[\.\)]/i.test(txt) || /^KUNCI/i.test(txt);
+            prosesBlok(isOpsi ? txt : `${idx + 1}. ${txt}`, li.querySelector("img")?.getAttribute("src") || null);
+          });
+        } else prosesBlok(el.textContent?.trim() || "", el.querySelector("img")?.getAttribute("src") || null);
       });
       if (current) parsed.push(current);
-
-      if (parsed.length === 0) {
-        alert("Format soal tidak terbaca. Pastikan tiap soal diawali [PG], [PG-ARAB], atau [ESSAY] dan diakhiri KUNCI:");
-      } else {
+      if (parsed.length === 0) alert("Format tidak terbaca.");
+      else {
         const { error } = await supabase.from("soal_ujian").insert(parsed);
-        if (error) alert("Gagal simpan ke database: " + error.message);
-        else { alert(`Alhamdulillah! Berhasil mengunggah ${parsed.length} soal ke database pusat.`); loadData(); }
+        if (error) alert("Gagal: " + error.message);
+        else { alert(`Berhasil mengunggah ${parsed.length} soal!`); loadAll(); }
       }
-    } finally { setLoading(false); }
+    } finally { setLoading(false); e.target.value = ""; }
+  };
+
+  const simpanPengaturanPusat = async () => {
+    const { error } = await supabase.from("pengaturan_pusat").update(cfg).eq("id", 1);
+    if (error) alert("Gagal: " + error.message); else { alert("Pengaturan tersimpan!"); loadAll(); }
   };
 
   const handleDownloadExcel = () => {
-    const rows = rekapNilai.map((r, i) => ({
-      No: i + 1, NIS: r.nis, Nama_Santri: r.nama_santri, Jenis_Ujian: r.kategori, Mapel: r.mapel, Nilai: r.nilai, Waktu: new Date(r.created_at).toLocaleString("id-ID")
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Rekap_Nilai");
-    XLSX.writeFile(wb, `Rekap_Nilai_Rubath_Al_Hikmah.xlsx`);
+    const rows = rekapNilai.map((r, i) => ({ No: i + 1, No_Ujian: r.nis, Nama: r.nama_santri, Ruang: r.ruang_ujian, Mapel: r.mapel, PG: r.nilai_pg, Essai: r.nilai_essai, Total: r.nilai, Ket: r.nilai >= cfg.kkm ? "LULUS" : "REMEDIAL" }));
+    const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Rekap"); XLSX.writeFile(wb, "Rekap_CAT_Rubath_Al_Hikmah.xlsx");
   };
 
   const formatWaktu = (d: number) => `${String(Math.floor(d / 60)).padStart(2, "0")}:${String(d % 60).padStart(2, "0")}`;
   return (
     <div className="min-h-screen bg-stone-100 text-stone-800 font-sans">
-      <header className="bg-emerald-900 text-white border-b-4 border-orange-600 shadow-md">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+      <header className="bg-emerald-950 text-white border-b-4 border-orange-600 shadow">
+        <div className="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <img src="/logo.png" alt="Logo Pondok" className="w-12 h-12 rounded-full object-cover bg-white p-0.5 border-2 border-orange-500" />
-            <div>
-              <h1 className="font-bold text-lg md:text-xl tracking-wide">{namaPondok}</h1>
-              <p className="text-xs text-emerald-200">Sistem Ujian Berbasis Komputer & Mobile (CAT)</p>
-            </div>
+            <img src="/logo.png" alt="Logo" className="w-12 h-12 rounded-full object-cover bg-white p-0.5 border-2 border-orange-500" />
+            <div><h1 className="font-bold text-base md:text-xl">{cfg.nama_pondok}</h1><p className="text-xs text-emerald-200">{cfg.sub_judul}</p></div>
           </div>
           <div className="flex gap-2">
-            <button onClick={() => { loadData(); setRole("home"); }} className="px-3 py-1.5 text-xs bg-emerald-800 hover:bg-emerald-700 rounded">Portal Santri</button>
-            <button onClick={() => { loadData(); setRole("admin"); }} className="px-3 py-1.5 text-xs bg-orange-600 hover:bg-orange-500 rounded font-semibold">Dashboard Admin</button>
+            <button onClick={() => { loadAll(); setView("portal"); }} className="px-3 py-1.5 text-xs bg-emerald-800 rounded font-medium">Portal Peserta</button>
+            <button onClick={() => setView("login_staff")} className="px-3 py-1.5 text-xs bg-orange-600 rounded font-bold">Login Guru / Operator</button>
           </div>
         </div>
       </header>
-      <main className="max-w-5xl mx-auto p-4 md:p-6">
-        {role === "home" && (
-          <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow border mt-6">
-            <h2 className="text-lg font-bold text-emerald-900 mb-3">Login Peserta Ujian</h2>
-            <select value={kategori} onChange={(e) => setKategori(e.target.value)} className="w-full border p-2.5 rounded mb-3 text-sm">
-              <option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option>
-              <option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option>
-            </select>
-            <input value={nis} onChange={(e) => setNis(e.target.value)} placeholder="NIS / Nomor Pendaftaran PSB" className="w-full border p-2.5 rounded mb-3 text-sm" />
-            <input value={namaSantri} onChange={(e) => setNamaSantri(e.target.value)} placeholder="Nama Lengkap Santri" className="w-full border p-2.5 rounded mb-5 text-sm" />
-            <button onClick={mulaiUjian} className="w-full bg-emerald-800 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg">Mulai Ujian Sekarang</button>
-          </div>
-        )}
-        {role === "ujian" && questions[currentIdx] && (
-          <div className="grid md:grid-cols-3 gap-4">
-            <div className="md:col-span-2 bg-white p-5 rounded-xl shadow border">
-              <div className="flex justify-between items-center border-b pb-3 mb-4">
-                <span className="text-xs font-bold bg-emerald-100 text-emerald-900 px-3 py-1 rounded-full">{kategori} • No. {currentIdx + 1}/{questions.length}</span>
-                <span className="font-mono font-bold text-orange-600 bg-orange-50 px-3 py-1 rounded border">Waktu: {formatWaktu(sisaDetik)}</span>
+      <main className="max-w-6xl mx-auto p-4 md:p-6">
+        {view === "portal" && (
+          <div className="grid md:grid-cols-5 gap-6 mt-2">
+            <div className="md:col-span-3 bg-white p-6 rounded-xl shadow border">
+              <div className="flex gap-2 border-b pb-3 mb-4 overflow-x-auto">
+                {infoList.map((inf, idx) => (<button key={inf.id} onClick={() => setActiveInfoIdx(idx)} className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${activeInfoIdx === idx ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>{inf.judul_fitur}</button>))}
               </div>
-              {questions[currentIdx].gambar_url && (
-                <img src={questions[currentIdx].gambar_url!} alt="Gambar Soal" className="max-h-64 rounded-lg border mb-4 mx-auto object-contain" />
-              )}
-              <p className={`text-base md:text-lg font-medium mb-5 whitespace-pre-line ${questions[currentIdx].arab ? "text-right text-2xl font-serif" : ""}`}>{questions[currentIdx].pertanyaan}</p>
-              {questions[currentIdx].tipe === "PG" ? (
-                <div className="space-y-2">{[questions[currentIdx].opsi_a, questions[currentIdx].opsi_b, questions[currentIdx].opsi_c, questions[currentIdx].opsi_d].filter(Boolean).map((op, i) => {
-                  const h = op!.charAt(0).toUpperCase();
-                  return <button key={i} onClick={() => setAnswers({ ...answers, [questions[currentIdx].id]: h })} className={`w-full text-left p-3 rounded-lg border ${answers[questions[currentIdx].id] === h ? "bg-emerald-800 text-white" : "hover:bg-stone-50"}`}>{op}</button>;
-                })}</div>
-              ) : (
-                <textarea rows={4} value={answers[questions[currentIdx].id] || ""} onChange={(e) => setAnswers({ ...answers, [questions[currentIdx].id]: e.target.value })} placeholder="Ketik jawaban essay..." className="w-full border p-3 rounded-lg text-sm" />
-              )}
-              <div className="flex justify-between mt-6 pt-4 border-t">
-                <button disabled={currentIdx === 0} onClick={() => setCurrentIdx(currentIdx - 1)} className="px-4 py-2 text-sm bg-stone-200 rounded disabled:opacity-40">← Sebelumnya</button>
-                {currentIdx < questions.length - 1 ? <button onClick={() => setCurrentIdx(currentIdx + 1)} className="px-4 py-2 text-sm bg-emerald-800 text-white rounded">Selanjutnya →</button> : <button onClick={hitungNilai} className="px-5 py-2 text-sm bg-orange-600 text-white font-bold rounded">Selesai & Lihat Nilai</button>}
-              </div>
+              {infoList[activeInfoIdx] && (<div><h3 className="text-base font-bold text-emerald-950 mb-2">{infoList[activeInfoIdx].judul_fitur}</h3><div className="text-sm whitespace-pre-line bg-stone-50 p-4 rounded-lg border">{infoList[activeInfoIdx].isi_fitur}</div></div>)}
+              <div className="mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs flex justify-between"><span>Aktif: <b>{cfg.kategori_aktif} ({cfg.mapel_aktif})</b></span><span>Status: <b>{cfg.status_ujian}</b></span></div>
             </div>
-            <div className="bg-white p-4 rounded-xl shadow border h-fit">
-              <h3 className="text-xs font-bold uppercase text-stone-500 mb-3">Navigasi Nomor</h3>
-              <div className="grid grid-cols-5 gap-2">{questions.map((q, idx) => (
-                <button key={q.id} onClick={() => setCurrentIdx(idx)} className={`py-2 rounded text-xs font-bold border ${currentIdx === idx ? "ring-2 ring-orange-500 bg-orange-100" : answers[q.id] ? "bg-emerald-700 text-white" : "bg-stone-100"}`}>{idx + 1}</button>
-              ))}</div>
+            <div className="md:col-span-2 bg-white p-6 rounded-xl shadow border h-fit">
+              <h2 className="text-lg font-bold text-emerald-950 border-b pb-2 mb-4">Verifikasi Peserta CAT</h2>
+              <input value={noUjian} onChange={(e) => setNoUjian(e.target.value)} placeholder="Nomor Ujian / Pendaftaran" className="w-full border p-2.5 rounded mb-3 text-sm" />
+              <input type="password" value={pinPeserta} onChange={(e) => setPinPeserta(e.target.value)} placeholder="PIN Peserta" className="w-full border p-2.5 rounded mb-3 text-sm" />
+              <input value={pinRuangInput} onChange={(e) => setPinRuangInput(e.target.value)} placeholder="PIN Ruang Ujian (Dari Pengawas)" className="w-full border p-2.5 rounded mb-4 text-sm font-mono" />
+              <button onClick={handleLoginPeserta} className="w-full bg-emerald-800 text-white font-bold py-2.5 rounded-lg">Masuk & Mulai Ujian CAT</button>
             </div>
           </div>
         )}
-        {role === "hasil" && (
-          <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow border text-center mt-6">
-            <span className="text-xs font-bold text-emerald-700">UJIAN SELESAI • TERSIMPAN KE DATABASE PUSAT</span>
-            <h2 className="text-xl font-bold mt-1">{namaSantri}</h2>
-            <p className="text-xs text-stone-500 mb-4">NIS: {nis} • {kategori}</p>
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl mb-5">
-              <p className="text-xs text-emerald-800 font-semibold">NILAI AKHIR OTOMATIS</p>
-              <p className="text-5xl font-extrabold text-emerald-900 mt-1">{skorAkhir}</p>
+        {view === "ujian" && examQuestions[currentIdx] && (
+          <div className="space-y-4">
+            <div className="bg-white p-3.5 rounded-xl shadow border flex flex-wrap justify-between items-center gap-2 text-xs">
+              <div>Peserta: <b>{pesertaAktif?.nama_santri}</b> ({pesertaAktif?.nomor_ujian}) • <b>{pesertaAktif?.ruang_ujian}</b></div>
+              <div className="font-mono text-base font-extrabold text-white bg-orange-600 px-4 py-1 rounded-lg">WAKTU: {formatWaktu(sisaDetik)}</div>
             </div>
-            <button onClick={() => setRole("home")} className="w-full py-2.5 bg-emerald-800 text-white rounded-lg text-sm font-semibold">Kembali ke Halaman Utama</button>
-          </div>
-        )}
-        {role === "admin" && (
-          <div className="space-y-6">
-            <div className="bg-white p-6 rounded-xl shadow border space-y-4">
-              <h2 className="text-lg font-bold text-emerald-900 border-b pb-2">1. Upload Bank Soal dari Word (.docx) Bergambar</h2>
-              <div className="grid md:grid-cols-3 gap-4">
-                <div><label className="block text-xs font-bold mb-1">Kategori Ujian</label>
-                  <select value={kategori} onChange={(e) => setKategori(e.target.value)} className="w-full border p-2 rounded text-sm">
-                    <option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option>
-                    <option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option>
-                  </select>
+            <div className="grid md:grid-cols-4 gap-4">
+              <div className="md:col-span-3 bg-white p-6 rounded-xl shadow border">
+                <div className="flex justify-between border-b pb-3 mb-4 text-xs font-bold"><span className="bg-emerald-900 text-white px-3 py-1 rounded">SOAL {currentIdx + 1}/{examQuestions.length} ({examQuestions[currentIdx].tipe})</span><span>{cfg.mapel_aktif}</span></div>
+                {examQuestions[currentIdx].gambar_url && <img src={examQuestions[currentIdx].gambar_url} alt="Soal" className="max-h-64 rounded border mb-4 mx-auto" />}
+                <div className={`text-base font-medium mb-6 whitespace-pre-line ${examQuestions[currentIdx].arab ? "text-right text-2xl font-serif" : ""}`}>{formatSoalRapi(examQuestions[currentIdx].pertanyaan)}</div>
+                {examQuestions[currentIdx].tipe === "PG" ? (
+                  <div className="space-y-2">{[examQuestions[currentIdx].opsi_a, examQuestions[currentIdx].opsi_b, examQuestions[currentIdx].opsi_c, examQuestions[currentIdx].opsi_d].filter(Boolean).map((op, i) => {
+                    const h = op.charAt(0).toUpperCase();
+                    return <button key={i} onClick={() => setAnswers({ ...answers, [examQuestions[currentIdx].id]: h })} className={`w-full text-left p-3 rounded-lg border ${answers[examQuestions[currentIdx].id] === h ? "bg-emerald-800 text-white font-semibold" : "hover:bg-stone-50"}`}>{op}</button>;
+                  })}</div>
+                ) : (<textarea rows={5} value={answers[examQuestions[currentIdx].id] || ""} onChange={(e) => setAnswers({ ...answers, [examQuestions[currentIdx].id]: e.target.value })} placeholder="Ketik jawaban essai Anda..." className="w-full border p-3 rounded-lg text-sm" />)}
+                <div className="flex flex-wrap justify-between gap-2 mt-6 pt-4 border-t text-xs font-bold">
+                  <button disabled={currentIdx === 0} onClick={() => setCurrentIdx(currentIdx - 1)} className="px-4 py-2 bg-stone-200 rounded disabled:opacity-40">← Sebelumnya</button>
+                  <button onClick={() => setRaguList({ ...raguList, [examQuestions[currentIdx].id]: !raguList[examQuestions[currentIdx].id] })} className="px-4 py-2 bg-amber-400 rounded">⚑ Ragu-Ragu</button>
+                  {currentIdx < examQuestions.length - 1 ? <button onClick={() => setCurrentIdx(currentIdx + 1)} className="px-4 py-2 bg-emerald-800 text-white rounded">Selanjutnya →</button> : <button onClick={() => selesaikanUjian(false)} className="px-5 py-2 bg-orange-600 text-white rounded">Selesai Ujian</button>}
                 </div>
-                <div><label className="block text-xs font-bold mb-1">Mata Pelajaran</label><input value={mapel} onChange={(e) => setMapel(e.target.value)} className="w-full border p-2 rounded text-sm" /></div>
-                <div><label className="block text-xs font-bold mb-1">Durasi Waktu (Menit)</label><input type="number" value={durasiMenit} onChange={(e) => setDurasiMenit(Number(e.target.value))} className="w-full border p-2 rounded text-sm" /></div>
               </div>
-              <div className="p-4 bg-orange-50 border border-orange-200 rounded-lg">
-                <p className="text-xs text-stone-700 mb-2">Unggah dokumen <b>Microsoft Word (.docx)</b>. Gambar yang disisipkan di bawah soal otomatis ikut terunggah ke database.</p>
-                <input type="file" accept=".docx" disabled={loading} onChange={handleUploadWord} className="text-xs" />
-                {loading && <p className="text-xs text-orange-700 font-bold mt-2">Sedang membaca dokumen Word & mengunggah ke Supabase...</p>}
+              <div className="bg-white p-4 rounded-xl shadow border h-fit">
+                <h3 className="text-xs font-bold uppercase text-stone-500 mb-3">Navigasi Nomor</h3>
+                <div className="grid grid-cols-5 gap-1.5">{examQuestions.map((q, idx) => (<button key={q.id} onClick={() => setCurrentIdx(idx)} className={`py-2 rounded text-xs font-bold border ${currentIdx === idx ? "ring-2 ring-orange-600" : ""} ${raguList[q.id] ? "bg-amber-400" : answers[q.id] ? "bg-emerald-700 text-white" : "bg-stone-100"}`}>{idx + 1}</button>))}</div>
               </div>
             </div>
-            <div className="bg-white p-6 rounded-xl shadow border">
-              <div className="flex justify-between items-center border-b pb-3 mb-4">
-                <h2 className="text-lg font-bold text-emerald-900">2. Rekap Nilai Pusat ({rekapNilai.length} Santri)</h2>
-                <button onClick={handleDownloadExcel} className="px-4 py-2 bg-emerald-800 text-white text-xs font-bold rounded-lg">Download Excel (.xlsx)</button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead><tr className="bg-stone-100 border-b"><th className="p-2">NIS</th><th className="p-2">Nama Santri</th><th className="p-2">Kategori</th><th className="p-2">Nilai</th></tr></thead>
-                  <tbody>{rekapNilai.map((r, i) => (
-                    <tr key={i} className="border-b"><td className="p-2 font-mono">{r.nis}</td><td className="p-2 font-semibold">{r.nama_santri}</td><td className="p-2">{r.kategori}</td><td className="p-2 font-bold text-emerald-800">{r.nilai}</td></tr>
-                  ))}</tbody>
-                </table>
-              </div>
+          </div>
+        )}
+        {view === "hasil" && hasilAkhir && (
+          <div className="max-w-md mx-auto bg-white p-6 rounded-xl shadow border text-center mt-6">
+            <h2 className="text-xl font-bold">{pesertaAktif?.nama_santri}</h2>
+            <p className="text-xs text-stone-500 mb-4">{pesertaAktif?.nomor_ujian} • {pesertaAktif?.ruang_ujian}</p>
+            {cfg.tampil_nilai_langsung ? (<div className="p-4 bg-emerald-50 border rounded-xl mb-4"><p className="text-xs font-bold">NILAI AKHIR</p><p className="text-5xl font-extrabold text-emerald-950">{hasilAkhir.nilaiTotal}</p><p className="text-xs mt-1">PG: {hasilAkhir.nilaiPG} | Essai: {hasilAkhir.nilaiEssai}</p></div>) : (<p className="p-4 bg-stone-100 rounded text-xs mb-4">Jawaban tersimpan.</p>)}
+            <button onClick={() => setView("portal")} className="w-full py-2.5 bg-emerald-900 text-white rounded-lg text-xs font-bold">Selesai & Keluar</button>
+          </div>
+        )}
+        {view === "login_staff" && (
+          <div className="max-w-sm mx-auto bg-white p-6 rounded-xl shadow border mt-6">
+            <h2 className="text-lg font-bold mb-3">Login Pengelola</h2>
+            <div className="grid grid-cols-2 gap-2 mb-4">
+              <button onClick={() => setStaffRole("admin")} className={`py-2 text-xs font-bold rounded ${staffRole === "admin" ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>Operator Admin</button>
+              <button onClick={() => setStaffRole("guru")} className={`py-2 text-xs font-bold rounded ${staffRole === "guru" ? "bg-orange-600 text-white" : "bg-stone-100"}`}>Guru Mapel</button>
             </div>
+            <input value={staffUser} onChange={(e) => setStaffUser(e.target.value)} placeholder="Username" className="w-full border p-2.5 rounded mb-3 text-sm" />
+            <input type="password" value={staffPass} onChange={(e) => setStaffPass(e.target.value)} placeholder="Password" className="w-full border p-2.5 rounded mb-4 text-sm" />
+            <button onClick={handleLoginStaff} className="w-full bg-emerald-900 text-white font-bold py-2.5 rounded-lg text-sm">Masuk</button>
+          </div>
+        )}
+        {view === "guru" && guruAktif && (
+          <div className="bg-white p-6 rounded-xl shadow border space-y-4">
+            <div className="flex justify-between items-center border-b pb-3"><h2 className="font-bold">Guru: {guruAktif.nama_guru} ({guruAktif.mapel_diampu})</h2><button onClick={() => setView("portal")} className="px-3 py-1 bg-stone-200 rounded text-xs font-bold">Logout</button></div>
+            <select value={uploadKategori} onChange={(e) => setUploadKategori(e.target.value)} className="border p-2 rounded text-sm mr-3"><option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option><option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option></select>
+            <input type="file" accept=".docx" disabled={loading} onChange={(e) => handleUploadWord(e, uploadKategori, guruAktif.mapel_diampu, guruAktif.nama_guru)} className="text-xs" />
+            <div className="max-h-64 overflow-y-auto border rounded divide-y text-xs">{allQuestions.filter((q) => q.mapel.toLowerCase() === guruAktif.mapel_diampu.toLowerCase()).map((q) => (<div key={q.id} className="p-2.5 flex justify-between"><span><b>[{q.tipe}]</b> {formatSoalRapi(q.pertanyaan).slice(0, 100)}</span><button onClick={async () => { await supabase.from("soal_ujian").delete().eq("id", q.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
+          </div>
+        )}
+        {view === "admin" && (
+          <div className="space-y-4">
+            <div className="bg-white p-3 rounded-xl shadow border flex flex-wrap justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Aktif" }, { id: 5, l: "5. Guru & Peserta" }, { id: 6, l: "6. Rekap" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
+              <button onClick={() => setView("portal")} className="px-3 py-1.5 bg-red-600 text-white rounded text-xs font-bold">Logout</button>
+            </div>
+            {adminTab === 1 && (
+              <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
+                <div className="grid md:grid-cols-2 gap-3"><input value={cfg.nama_pondok} onChange={(e) => setCfg({ ...cfg, nama_pondok: e.target.value })} placeholder="Nama Pondok" className="border p-2 rounded" /><input value={cfg.sub_judul} onChange={(e) => setCfg({ ...cfg, sub_judul: e.target.value })} placeholder="Sub Judul" className="border p-2 rounded" /><input value={cfg.admin_user} onChange={(e) => setCfg({ ...cfg, admin_user: e.target.value })} placeholder="ID Admin" className="border p-2 rounded" /><input value={cfg.admin_pass} onChange={(e) => setCfg({ ...cfg, admin_pass: e.target.value })} placeholder="Pass Admin" className="border p-2 rounded" /></div>
+                <button onClick={simpanPengaturanPusat} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Simpan Pengaturan</button>
+                <div className="grid md:grid-cols-3 gap-2 pt-3 border-t"><input value={newJudulInfo} onChange={(e) => setNewJudulInfo(e.target.value)} placeholder="Judul Menu Portal" className="border p-2 rounded" /><input value={newIsiInfo} onChange={(e) => setNewIsiInfo(e.target.value)} placeholder="Isi Tata Tertib / Panduan" className="border p-2 rounded" /><button onClick={async () => { if (!newJudulInfo) return; await supabase.from("info_portal").insert([{ judul_fitur: newJudulInfo, isi_fitur: newIsiInfo, urutan: infoList.length + 1 }]); setNewJudulInfo(""); setNewIsiInfo(""); loadAll(); }} className="bg-orange-600 text-white font-bold rounded px-3">+ Tambah Menu</button></div>
+                {infoList.map((inf) => (<div key={inf.id} className="p-2 border rounded flex justify-between"><span><b>{inf.judul_fitur}:</b> {inf.isi_fitur}</span><button onClick={async () => { await supabase.from("info_portal").delete().eq("id", inf.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}
+              </div>
+            )}
+            {adminTab === 2 && (
+              <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
+                <div className="grid md:grid-cols-4 gap-3"><div><label>Bobot PG (%)</label><input type="number" value={cfg.bobot_pg} onChange={(e) => setCfg({ ...cfg, bobot_pg: Number(e.target.value), bobot_essai: 100 - Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label>Bobot Essai (%)</label><input type="number" value={cfg.bobot_essai} onChange={(e) => setCfg({ ...cfg, bobot_essai: Number(e.target.value), bobot_pg: 100 - Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label>KKM</label><input type="number" value={cfg.kkm} onChange={(e) => setCfg({ ...cfg, kkm: Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label>Tampil Nilai?</label><select value={cfg.tampil_nilai_langsung ? "1" : "0"} onChange={(e) => setCfg({ ...cfg, tampil_nilai_langsung: e.target.value === "1" })} className="w-full border p-2 rounded"><option value="1">Ya</option><option value="0">Tidak</option></select></div></div>
+                <button onClick={simpanPengaturanPusat} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Simpan Penilaian</button>
+                {rekapNilai.map((r) => (<div key={r.id} className="p-2 border rounded flex justify-between items-center"><span><b>{r.nama_santri}</b> ({r.mapel}) — PG: {r.nilai_pg} | Essai: {r.nilai_essai} | Total: <b>{r.nilai}</b></span><button onClick={() => setKoreksiItem(r)} className="px-2 py-1 bg-orange-600 text-white rounded">Koreksi Essai</button></div>))}
+                {koreksiItem && (<div className="p-3 bg-amber-50 border rounded space-y-2">{(koreksiItem.detail_essai || []).map((d: any, i: number) => (<div key={i} className="bg-white p-2 border"><b>Soal:</b> {d.pertanyaan}<br/><b>Jawab:</b> {d.jawaban_santri}</div>))}<input type="number" defaultValue={koreksiItem.nilai_essai} id="skorBaru" className="border p-1 w-24 mr-2" /><button onClick={async () => { const v = Number((document.getElementById("skorBaru") as HTMLInputElement).value); await supabase.from("rekap_nilai").update({ nilai_essai: v, nilai: Math.round(Number(koreksiItem.nilai_pg) + v) }).eq("id", koreksiItem.id); setKoreksiItem(null); loadAll(); }} className="px-3 py-1 bg-emerald-800 text-white rounded">Simpan Skor</button></div>)}
+              </div>
+            )}
+            {adminTab === 3 && (
+              <div className="bg-white p-5 rounded-xl shadow border space-y-3 text-xs">
+                <div className="grid md:grid-cols-3 gap-2"><select value={uploadKategori} onChange={(e) => setUploadKategori(e.target.value)} className="border p-2 rounded"><option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option><option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option></select><input value={uploadMapel} onChange={(e) => setUploadMapel(e.target.value)} placeholder="Mapel" className="border p-2 rounded" /><input type="file" accept=".docx" onChange={(e) => handleUploadWord(e, uploadKategori, uploadMapel, "Admin")} /></div>
+                <div className="max-h-72 overflow-y-auto border rounded divide-y">{allQuestions.map((q) => (<div key={q.id} className="p-2 flex justify-between"><label className="flex gap-2"><input type="checkbox" checked={q.is_selected !== false} onChange={async (e) => { await supabase.from("soal_ujian").update({ is_selected: e.target.checked }).eq("id", q.id); loadAll(); }} /><span><b>[{q.mapel}]</b> {formatSoalRapi(q.pertanyaan).slice(0, 90)}</span></label><button onClick={async () => { await supabase.from("soal_ujian").delete().eq("id", q.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
+              </div>
+            )}
+            {adminTab === 4 && (
+              <div className="bg-white p-5 rounded-xl shadow border space-y-3 text-xs">
+                <div className="grid md:grid-cols-3 gap-3"><select value={cfg.kategori_aktif} onChange={(e) => setCfg({ ...cfg, kategori_aktif: e.target.value })} className="border p-2 rounded"><option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option><option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option></select><input value={cfg.mapel_aktif} onChange={(e) => setCfg({ ...cfg, mapel_aktif: e.target.value })} placeholder="Mapel Aktif" className="border p-2 rounded" /><input value={cfg.pin_ruang} onChange={(e) => setCfg({ ...cfg, pin_ruang: e.target.value })} placeholder="PIN Ruang" className="border p-2 rounded font-bold" /><input type="number" value={cfg.durasi_menit} onChange={(e) => setCfg({ ...cfg, durasi_menit: Number(e.target.value) })} placeholder="Menit" className="border p-2 rounded" /><select value={cfg.acak_soal ? "1" : "0"} onChange={(e) => setCfg({ ...cfg, acak_soal: e.target.value === "1" })} className="border p-2 rounded"><option value="0">Urut</option><option value="1">Acak</option></select><select value={cfg.status_ujian} onChange={(e) => setCfg({ ...cfg, status_ujian: e.target.value })} className="border p-2 rounded font-bold"><option value="DIBUKA">DIBUKA</option><option value="DITUTUP">DITUTUP</option></select></div>
+                <button onClick={simpanPengaturanPusat} className="px-4 py-2 bg-orange-600 text-white font-bold rounded">Terapkan Sesi Aktif</button>
+              </div>
+            )}
+            {adminTab === 5 && (
+              <div className="grid md:grid-cols-2 gap-4 text-xs">
+                <div className="bg-white p-4 rounded-xl shadow border space-y-2"><h3 className="font-bold">Akun Guru Mapel</h3><input value={newGuru.nama_guru} onChange={(e) => setNewGuru({ ...newGuru, nama_guru: e.target.value })} placeholder="Nama Guru" className="w-full border p-2 rounded" /><input value={newGuru.mapel_diampu} onChange={(e) => setNewGuru({ ...newGuru, mapel_diampu: e.target.value })} placeholder="Mapel" className="w-full border p-2 rounded" /><input value={newGuru.username} onChange={(e) => setNewGuru({ ...newGuru, username: e.target.value })} placeholder="User" className="w-full border p-2 rounded" /><input value={newGuru.password} onChange={(e) => setNewGuru({ ...newGuru, password: e.target.value })} placeholder="Pass" className="w-full border p-2 rounded" /><button onClick={async () => { await supabase.from("akun_guru").insert([newGuru]); setNewGuru({ username: "", password: "", nama_guru: "", mapel_diampu: "" }); loadAll(); }} className="w-full py-2 bg-emerald-800 text-white font-bold rounded">+ Simpan Guru</button>{guruList.map((g) => (<div key={g.id} className="p-1.5 border-b flex justify-between"><span>{g.nama_guru} ({g.mapel_diampu})</span><button onClick={async () => { await supabase.from("akun_guru").delete().eq("id", g.id); loadAll(); }} className="text-red-600">Hapus</button></div>))}</div>
+                <div className="bg-white p-4 rounded-xl shadow border space-y-2"><h3 className="font-bold">Peserta Ujian & PIN</h3><input value={newPeserta.nomor_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, nomor_ujian: e.target.value })} placeholder="No. Ujian" className="w-full border p-2 rounded" /><input value={newPeserta.pin_peserta} onChange={(e) => setNewPeserta({ ...newPeserta, pin_peserta: e.target.value })} placeholder="PIN Peserta" className="w-full border p-2 rounded" /><input value={newPeserta.nama_santri} onChange={(e) => setNewPeserta({ ...newPeserta, nama_santri: e.target.value })} placeholder="Nama Santri" className="w-full border p-2 rounded" /><input value={newPeserta.ruang_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, ruang_ujian: e.target.value })} placeholder="Ruang" className="w-full border p-2 rounded" /><button onClick={async () => { await supabase.from("peserta_ujian").insert([newPeserta]); setNewPeserta({ nomor_ujian: "", pin_peserta: "", nama_santri: "", ruang_ujian: "Ruang 01", kategori_tes: "Ujian Formal Pondok Pesantren" }); loadAll(); }} className="w-full py-2 bg-orange-600 text-white font-bold rounded">+ Simpan Peserta</button>{pesertaList.map((p) => (<div key={p.id} className="p-1.5 border-b flex justify-between"><span>{p.nomor_ujian} - {p.nama_santri} ({p.ruang_ujian} | PIN:{p.pin_peserta})</span><button onClick={async () => { await supabase.from("peserta_ujian").delete().eq("id", p.id); loadAll(); }} className="text-red-600">Hapus</button></div>))}</div>
+              </div>
+            )}
+            {adminTab === 6 && (
+              <div className="bg-white p-5 rounded-xl shadow border text-xs">
+                <button onClick={handleDownloadExcel} className="mb-3 px-4 py-2 bg-emerald-800 text-white font-bold rounded">Download Excel (.xlsx)</button>
+                <table className="w-full text-left border-collapse"><thead><tr className="bg-stone-100 border-b"><th className="p-2">No</th><th className="p-2">Nama</th><th className="p-2">Ruang</th><th className="p-2">Mapel</th><th className="p-2">PG</th><th className="p-2">Essai</th><th className="p-2">Total</th></tr></thead><tbody>{rekapNilai.map((r) => (<tr key={r.id} className="border-b"><td className="p-2">{r.nis}</td><td className="p-2 font-bold">{r.nama_santri}</td><td className="p-2">{r.ruang_ujian}</td><td className="p-2">{r.mapel}</td><td className="p-2">{r.nilai_pg}</td><td className="p-2">{r.nilai_essai}</td><td className="p-2 font-bold text-emerald-900">{r.nilai}</td></tr>))}</tbody></table>
+              </div>
+            )}
           </div>
         )}
       </main>

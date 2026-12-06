@@ -1,11 +1,12 @@
 "use client";
+import ModulPsikotes from "@/components/ModulPsikotes";
 import React, { useState, useEffect } from "react";
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
 import { supabase } from "@/lib/supabase";
 
 export default function CatRubathAlHikmahPro() {
-  const [view, setView] = useState<"portal" | "ujian" | "hasil" | "login_staff" | "admin" | "guru">("portal");
+  const [view, setView] = useState<"portal" | "psikotes" | "ujian" | "hasil" | "login_staff" | "admin" | "guru">("portal");
   const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
@@ -228,12 +229,13 @@ export default function CatRubathAlHikmahPro() {
             <div><h1 className="font-bold text-base md:text-xl">{cfg.nama_pondok}</h1><p className="text-xs text-emerald-200">{cfg.sub_judul}</p></div>
           </div>
           <div className="flex gap-2">
-            <button onClick={() => { loadAll(); setView("portal"); }} className="px-3 py-1.5 text-xs bg-emerald-800 rounded font-medium">Portal Peserta</button>
             <button onClick={() => setView("login_staff")} className="px-3 py-1.5 text-xs bg-orange-600 rounded font-bold">Login Guru / Operator</button>
+            <button onClick={() => setView("psikotes")} className="px-3 py-1.5 text-xs bg-teal-700 hover:bg-teal-600 rounded font-bold">Tes Psikologi & Bakat</button>
           </div>
         </div>
       </header>
       <main className="max-w-6xl mx-auto p-4 md:p-6">
+        {view === "psikotes" && <ModulPsikotes onClose={() => setView("portal")} />}
         {view === "portal" && (
           <div className="grid md:grid-cols-5 gap-6 mt-2">
             <div className="md:col-span-3 bg-white p-6 rounded-xl shadow border space-y-4">

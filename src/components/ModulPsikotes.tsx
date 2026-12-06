@@ -267,7 +267,7 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
           <h3 className="text-sm font-bold text-emerald-950 border-b pb-2">Registrasi Peserta Asesmen Psikologi</h3>
           <div><label className="font-bold">Pilih Paket Asesmen</label>
             <select value={selectedPaketId || ""} onChange={(e) => setSelectedPaketId(Number(e.target.value))} className="w-full border p-2.5 rounded bg-white mt-1">
-              {paketList.map((p) => (<option key={p.id} value={p.id}>{p.judul_tes} — [{p.sasaran_peserta}]</option>))}
+              {paketList.filter((p) => p.status_aktif === "DIBUKA").map((p) => (<option key={p.id} value={p.id}>{p.judul_tes} (Aktif)</option>))}
             </select>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -401,8 +401,8 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
             <div className="divide-y border rounded bg-stone-50">
               {paketList.map((p) => (
                 <div key={p.id} className="p-2 flex justify-between items-center">
-                  <span><b>{p.judul_tes}</b> [{p.metode_teori}] • PIN: <code>{p.pin_akses}</code></span>
-                  <button onClick={async () => { if(!confirm("Hapus paket ini?")) return; await supabase.from("paket_psikotes").delete().eq("id", p.id); loadPsiko(); }} className="px-2 py-0.5 bg-red-600 text-white rounded font-bold">Hapus</button>
+                  <span><b>{p.judul_tes}</b> [{p.metode_teori}] • PIN: <code>{p.pin_akses}</code> • <b className={p.status_aktif === "DIBUKA" ? "text-emerald-700" : "text-stone-400"}>{p.status_aktif}</b></span>
+                  <div className="space-x-1"><button onClick={async () => { const st = p.status_aktif === "DIBUKA" ? "DITUTUP" : "DIBUKA"; await supabase.from("paket_psikotes").update({ status_aktif: st }).eq("id", p.id); loadPsiko(); }} className="px-2 py-0.5 bg-emerald-800 text-white rounded font-bold">{p.status_aktif === "DIBUKA" ? "Nonaktifkan" : "Aktifkan"}</button><button onClick={async () => { if(!confirm("Hapus paket ini?")) return; await supabase.from("paket_psikotes").delete().eq("id", p.id); loadPsiko(); }} className="px-2 py-0.5 bg-red-600 text-white rounded font-bold">Hapus</button></div>
                 </div>
               ))}
             </div>

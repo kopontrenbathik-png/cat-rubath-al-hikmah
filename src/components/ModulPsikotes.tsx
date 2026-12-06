@@ -342,7 +342,7 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
           <div className="grid md:grid-cols-2 gap-4">
             <div className="p-4 border rounded-xl bg-stone-50 space-y-2.5">
               <h3 className="font-bold text-sm text-emerald-950">1. Buat Paket Asesmen (Rekomendasi Otomatis)</h3>
-              <input value={newPaket.judul_tes} onChange={(e) => setNewPaket({ ...newPaket, judul_tes: e.target.value })} placeholder="Judul Tes (misal: Seleksi Guru Gelombang 1)" className="w-full border p-2 rounded bg-white" />
+              <input value={newPaket.judul_tes} onChange={(e) => setNewPaket({ ...newPaket, judul_tes: e.target.value })} placeholder="Nama Paket Tes (JANGAN diisi nama peserta! Contoh: Seleksi Calon Guru 2026)" className="w-full border p-2 rounded bg-white" />
               <div><label className="font-bold">Pilih Tujuan Dilakukannya Asesmen:</label>
                 <select value={newPaket.tujuan_asesmen} onChange={(e) => {
                   const tj = e.target.value;
@@ -394,6 +394,17 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
                 <select value={uploadBankId} onChange={(e) => setUploadBankId(Number(e.target.value))} className="border p-2 rounded bg-white flex-1">{bankList.map((b) => (<option key={b.id} value={b.id}>{b.nama_bank} [{b.metode_teori} - {b.kode_paket}]</option>))}</select>
                 <input type="file" accept=".docx" onChange={handleUploadWordBank} />
               </div>
+            </div>
+          </div>
+          <div className="border rounded-xl p-4 space-y-2">
+            <h3 className="font-bold text-sm text-emerald-950">Daftar Paket Asesmen Aktif ({paketList.length} Paket)</h3>
+            <div className="divide-y border rounded bg-stone-50">
+              {paketList.map((p) => (
+                <div key={p.id} className="p-2 flex justify-between items-center">
+                  <span><b>{p.judul_tes}</b> [{p.metode_teori}] • PIN: <code>{p.pin_akses}</code></span>
+                  <button onClick={async () => { if(!confirm("Hapus paket ini?")) return; await supabase.from("paket_psikotes").delete().eq("id", p.id); loadPsiko(); }} className="px-2 py-0.5 bg-red-600 text-white rounded font-bold">Hapus</button>
+                </div>
+              ))}
             </div>
           </div>
           <div className="border rounded-xl p-4 space-y-3">

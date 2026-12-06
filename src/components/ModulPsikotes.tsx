@@ -112,7 +112,7 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
     const { data: b } = await supabase.from("bank_psikotes").select("*").order("id", { ascending: false });
     if (b) { setBankList(b); if (b[0] && !uploadBankId) setUploadBankId(b[0].id); }
     const { data: p } = await supabase.from("paket_psikotes").select("*").order("id", { ascending: false });
-    if (p) { setPaketList(p); if (p[0] && !selectedPaketId) setSelectedPaketId(p[0].id); }
+    if (p) { setPaketList(p); const aktif = p.find((x) => x.status_aktif === "DIBUKA"); setSelectedPaketId(aktif ? aktif.id : null); }
     const { data: h } = await supabase.from("hasil_psikotes").select("*").order("created_at", { ascending: false });
     if (h) setHasilList(h);
   };
@@ -265,10 +265,15 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
       {mode === "peserta" && (
         <div className="max-w-lg mx-auto bg-stone-50 p-5 rounded-xl border space-y-3 text-xs">
           <h3 className="text-sm font-bold text-emerald-950 border-b pb-2">Registrasi Peserta Asesmen Psikologi</h3>
-          <div><label className="font-bold">Pilih Paket Asesmen</label>
-            <select value={selectedPaketId || ""} onChange={(e) => setSelectedPaketId(Number(e.target.value))} className="w-full border p-2.5 rounded bg-white mt-1">
-              {paketList.filter((p) => p.status_aktif === "DIBUKA").map((p) => (<option key={p.id} value={p.id}>{p.judul_tes} (Aktif)</option>))}
-            </select>
+          <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg">
+            <span className="text-[11px] font-bold text-emerald-800 block">ASESMEN YANG SEDANG BERLANGSUNG:</span>
+            {paketList.filter((p) => p.status_aktif === "DIBUKA").length > 0 ? (
+              <div className="font-extrabold text-sm text-emerald-950 mt-0.5">
+                {paketList.filter((p) => p.status_aktif === "DIBUKA")[0].judul_tes}
+              </div>
+            ) : (
+              <div className="font-bold text-xs text-red-600 mt-0.5">Belum ada sesi asesmen yang diaktifkan Admin.</div>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div><label className="font-bold">Status Peserta</label>
@@ -403,6 +408,31 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
                 <div key={p.id} className="p-2 flex justify-between items-center">
                   <span><b>{p.judul_tes}</b> [{p.metode_teori}] • PIN: <code>{p.pin_akses}</code> • <b className={p.status_aktif === "DIBUKA" ? "text-emerald-700" : "text-stone-400"}>{p.status_aktif}</b></span>
                   <div className="space-x-1"><button onClick={async () => { const st = p.status_aktif === "DIBUKA" ? "DITUTUP" : "DIBUKA"; await supabase.from("paket_psikotes").update({ status_aktif: st }).eq("id", p.id); loadPsiko(); }} className="px-2 py-0.5 bg-emerald-800 text-white rounded font-bold">{p.status_aktif === "DIBUKA" ? "Nonaktifkan" : "Aktifkan"}</button><button onClick={async () => { if(!confirm("Hapus paket ini?")) return; await supabase.from("paket_psikotes").delete().eq("id", p.id); loadPsiko(); }} className="px-2 py-0.5 bg-red-600 text-white rounded font-bold">Hapus</button></div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="border rounded-xl p-4 space-y-2 bg-stone-50">
+            <h3 className="font-bold text-sm text-emerald-950">Daftar Paket Asesmen (Kontrol Aktif/Nonaktif)</h3>
+            <div className="divide-y border rounded bg-white">
+              {paketList.map((p) => (
+                <div key={p.id} className="p-2.5 flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <b>{p.judul_tes}</b> <span className="text-stone-500">[{p.metode_teori}]</span> • PIN: <code>{p.pin_akses}</code> •{" "}
+                    <span className={p.status_aktif === "DIBUKA" ? "text-emerald-700 font-bold" : "text-red-600 font-bold"}>
+                      {p.status_aktif === "DIBUKA" ? "AKTIF (Tampil di Peserta)" : "NONAKTIF"}
+                    </span>
+                  </div>
+                  <div className="space-x-1.5">
+                    <button onClick={async () => {
+                      await supabase.from("paket_psikotes").update({ status_aktif: "DITUTUP" }).neq("id", 0);
+                      if (p.status_aktif !== "DIBUKA") await supabase.from("paket_psikotes").update({ status_aktif: "DIBUKA" }).eq("id", p.id);
+                      loadPsiko();
+                    }} className="px-2.5 py-1 bg-emerald-800 text-white rounded font-bold">
+                      {p.status_aktif === "DIBUKA" ? "Nonaktifkan" : "Jadikan Aktif"}
+                    </button>
+                    <button onClick={async () => { if(!confirm("Hapus paket ini?")) return; await supabase.from("paket_psikotes").delete().eq("id", p.id); loadPsiko(); }} className="px-2.5 py-1 bg-red-600 text-white rounded font-bold">Hapus</button>
+                  </div>
                 </div>
               ))}
             </div>

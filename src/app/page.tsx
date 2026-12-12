@@ -1,4 +1,5 @@
 "use client";
+import ModulERapor from "@/components/ModulERapor";
 import ModulPsikotes from "@/components/ModulPsikotes";
 import React, { useState, useEffect } from "react";
 import * as XLSX from "xlsx";
@@ -38,6 +39,27 @@ export default function CatRubathAlHikmahPro() {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [raguList, setRaguList] = useState<Record<number, boolean>>({});
   const [sisaDetik, setSisaDetik] = useState(3600);
+  const [pelanggaranCheat, setPelanggaranCheat] = useState(0);
+
+  useEffect(() => {
+    if (view !== "ujian") { setPelanggaranCheat(0); return; }
+    const tangkapCurang = () => {
+      if (document.hidden) {
+        setPelanggaranCheat((prev) => {
+          const baru = prev + 1;
+          if (baru >= 3) {
+            alert("PELANGGARAN KE-3 TERDETEKSI! Anda keluar dari layar ujian sebanyak 3 kali. Ujian otomatis dihentikan dan dikumpulkan.");
+            selesaikanUjian(true);
+          } else {
+            alert(`PERINGATAN ANTI-CURANG (${baru}/3): Dilarang meninggalkan layar ujian atau membuka aplikasi/tab lain! Pelanggaran ke-3 akan otomatis menutup ujian Anda.`);
+          }
+          return baru;
+        });
+      }
+    };
+    document.addEventListener("visibilitychange", tangkapCurang);
+    return () => document.removeEventListener("visibilitychange", tangkapCurang);
+  }, [view]);
   const [hasilAkhir, setHasilAkhir] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [newJudulInfo, setNewJudulInfo] = useState("");
@@ -150,6 +172,25 @@ export default function CatRubathAlHikmahPro() {
     }
   };
 
+  const downloadTemplateExcel = (jenis: "admin" | "guru" | "peserta") => {
+    let rows: Record<string, string>[] = [];
+    let fileName = "template_cat.xlsx";
+    if (jenis === "admin") {
+      rows = [{ nama_operator: "Operator MI", tingkatan_akses: "MI", username: "op_mi_01", password: "Password123" }];
+      fileName = "template_akun_admin_operator.xlsx";
+    } else if (jenis === "guru") {
+      rows = [{ nama_guru: "Ustadz Ahmad", mapel: "Fiqih", username: "guru_fiqih_01", password: "Password123" }];
+      fileName = "template_akun_guru.xlsx";
+    } else {
+      rows = [{ nomor_ujian: "2026-MI-001", pin_peserta: "1234", nama_santri: "Rendi Pratama", tingkatan: "MI", kelas: "6A", ruang_ujian: "Ruang 01" }];
+      fileName = "template_akun_santri.xlsx";
+    }
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Template");
+    XLSX.writeFile(wb, fileName);
+  };
+
   const handleImportExcelGuru = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; if (!file) return;
     const reader = new FileReader();
@@ -206,7 +247,10 @@ export default function CatRubathAlHikmahPro() {
       });
       if (current) parsed.push(current);
       if (parsed.length === 0) alert("Format tidak terbaca.");
-      else { const { error } = await supabase.from("soal_ujian").insert(parsed); if (error) alert(error.message); else { alert(`Berhasil mengunggah ${parsed.length} soal (${targetTingkat} - ${targetMapel})!`); loadAll(); } }
+      else { const tanpaKunci = parsed.filter((x) => !x.kunci || (x.tipe === "PG" && !/^[A-D]$/i.test(x.kunci.trim().charAt(0))));
+        if (tanpaKunci.length > 0) { alert(`UPLOAD DITOLAK: Terdapat ${tanpaKunci.length} soal yang belum memiliki Kunci Jawaban valid (PG wajib A/B/C/D, Essai wajib ada kata kunci). Periksa kembali file Word Anda.`); return; }
+        parsed.forEach((x) => { if (x.tipe === "PG") x.kunci = x.kunci.trim().charAt(0).toUpperCase(); });
+        const { error } = await supabase.from("soal_ujian").insert(parsed); if (error) alert(error.message); else { alert(`Berhasil mengunggah ${parsed.length} soal (${targetTingkat} - ${targetMapel})!`); loadAll(); } }
     } finally { setLoading(false); e.target.value = ""; }
   };
 
@@ -266,7 +310,7 @@ export default function CatRubathAlHikmahPro() {
           <div className="space-y-4">
             <div className="bg-white p-3.5 rounded-xl shadow border flex flex-wrap justify-between items-center gap-2 text-xs">
               <div>Peserta: <b>{pesertaAktif?.nama_santri}</b> ({pesertaAktif?.tingkatan} • {pesertaAktif?.kelas}) • <b>{pesertaAktif?.ruang_ujian}</b></div>
-              <div className="font-mono text-base font-extrabold text-white bg-orange-600 px-4 py-1 rounded-lg">WAKTU: {formatWaktu(sisaDetik)}</div>
+              <div className="flex items-center gap-2"><span className="bg-red-100 text-red-800 border border-red-300 px-2.5 py-1 rounded font-bold">Mode Anti-Curang Aktif (Pelanggaran: {pelanggaranCheat}/3)</span><div className="font-mono text-base font-extrabold text-white bg-orange-600 px-4 py-1 rounded-lg">WAKTU: {formatWaktu(sisaDetik)}</div></div>
             </div>
             <div className="grid md:grid-cols-4 gap-4">
               <div className="md:col-span-3 bg-white p-6 rounded-xl shadow border">
@@ -326,7 +370,7 @@ export default function CatRubathAlHikmahPro() {
         {view === "admin" && (
           <div className="space-y-4">
             <div className="bg-white p-3 rounded-xl shadow border flex flex-wrap justify-between items-center gap-2">
-              <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Serentak" }, { id: 5, l: "5. Operator, Guru & Peserta" }, { id: 6, l: "6. Ranking" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
+              <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Serentak" }, { id: 5, l: "5. Operator, Guru & Peserta" }, { id: 6, l: "6. Ranking" }, { id: 7, l: "7. E-Rapor" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
               <div className="flex items-center gap-2 text-xs"><span className="font-bold text-emerald-900">[{operatorAktif?.nama_operator}]</span><button onClick={() => setView("portal")} className="px-3 py-1.5 bg-red-600 text-white rounded font-bold">Logout</button></div>
             </div>
             {adminTab === 1 && (
@@ -354,7 +398,14 @@ export default function CatRubathAlHikmahPro() {
                   <div><label className="font-bold">Tingkat Upload</label><select value={uploadTingkat} onChange={(e) => setUploadTingkat(e.target.value)} className="w-full border p-2 rounded bg-white"><option>MI</option><option>Wustho</option><option>Ulya</option><option>Umum / PSB</option></select></div>
                   <div><label className="font-bold">Kategori Upload</label><select value={uploadKategori} onChange={(e) => setUploadKategori(e.target.value)} className="w-full border p-2 rounded bg-white"><option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option><option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option></select></div>
                   <div><label className="font-bold">Nama Mapel</label><input value={uploadMapel} onChange={(e) => setUploadMapel(e.target.value)} className="w-full border p-2 rounded bg-white" /></div>
-                  <div><input type="file" accept=".docx" onChange={(e) => handleUploadWord(e, uploadTingkat, uploadKategori, uploadMapel, operatorAktif?.nama_operator || "Admin")} /></div>
+                  <div className="space-y-2">
+                    <div className="p-2.5 rounded border border-amber-300 bg-amber-50 text-xs text-amber-950">
+                      <p className="font-bold">Target Unggah Soal Aktif (Anti-Tercampur):</p>
+                      <p>Tingkatan: <b>{uploadTingkat || "-"}</b> • Paket/Kategori: <b>{uploadKategori || "-"}</b> • Mapel: <b>{uploadMapel || "(Belum diisi)"}</b></p>
+                      {!uploadMapel?.trim() && <p className="text-red-700 font-bold mt-1">Peringatan: Isi nama Mapel tujuan terlebih dahulu sebelum memilih file .docx!</p>}
+                    </div>
+                    <input type="file" accept=".docx" onClick={(e) => { if (!uploadMapel?.trim()) { e.preventDefault(); alert("Isi nama Mapel tujuan terlebih dahulu agar soal tidak salah masuk!"); } }} onChange={(e) => { const ok = window.confirm(`Konfirmasi Unggah Soal:\n• Tingkatan: ${uploadTingkat || "-"}\n• Paket/Kategori: ${uploadKategori || "-"}\n• Mapel: ${uploadMapel || "-"}\nPastikan file .docx sesuai dengan target di atas agar soal tidak tercampur.`); if (!ok) { e.target.value = ""; return; } handleUploadWord(e, uploadTingkat, uploadKategori, uploadMapel, operatorAktif?.nama_operator || "Admin"); }} />
+                  </div>
                 </div>
                 <div className="max-h-72 overflow-y-auto border rounded divide-y">{soalTersaring.map((q) => (<div key={q.id} className="p-2 flex justify-between"><label className="flex gap-2"><input type="checkbox" checked={q.is_selected !== false} onChange={async (e) => { await supabase.from("soal_ujian").update({ is_selected: e.target.checked }).eq("id", q.id); loadAll(); }} /><span><b>[{q.tingkatan || "MI"} • {q.mapel}]</b> {formatSoalRapi(q.pertanyaan).slice(0, 85)}</span></label><button onClick={async () => { await supabase.from("soal_ujian").delete().eq("id", q.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
               </div>
@@ -387,20 +438,27 @@ export default function CatRubathAlHikmahPro() {
                   <input value={newOperator.username} onChange={(e) => setNewOperator({ ...newOperator, username: e.target.value })} placeholder="ID / Username Operator" className="w-full border p-2 rounded" />
                   <input value={newOperator.password} onChange={(e) => setNewOperator({ ...newOperator, password: e.target.value })} placeholder="Kata Sandi" className="w-full border p-2 rounded" />
                   <button onClick={async () => { if (!newOperator.username) return; await supabase.from("akun_operator").insert([newOperator]); setNewOperator({ nama_operator: "", tingkatan_akses: "MI", username: "", password: "" }); loadAll(); }} className="w-full py-2 bg-emerald-950 text-white font-bold rounded">+ Simpan Akun Operator</button>
+                  <button type="button" onClick={() => downloadTemplateExcel("admin")} className="w-full py-1.5 mt-1.5 bg-emerald-700 text-white text-xs font-bold rounded">Unduh Format Excel Akun Operator (.xlsx)</button>
                   <div className="max-h-36 overflow-y-auto divide-y border rounded">{operatorList.map((o) => (<div key={o.id} className="p-1.5 flex justify-between"><span><b>{o.nama_operator}</b> [{o.tingkatan_akses}]</span><button onClick={async () => { await supabase.from("akun_operator").delete().eq("id", o.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
                 </div>
                 <div className="bg-white p-4 rounded-xl shadow border space-y-2">
                   <h3 className="font-bold text-emerald-950 border-b pb-1">2. Akun Guru (Excel / Manual)</h3>
-                  <div className="p-2 bg-emerald-50 border rounded"><p className="font-bold mb-1">Excel: <code>nama_guru, mapel, username, password</code></p><input type="file" accept=".xlsx,.xls" onChange={handleImportExcelGuru} /></div>
+                  <div className="p-2 bg-emerald-50 border rounded"><p className="font-bold mb-1">Excel: <code>nama_guru, mapel, username, password</code></p><div className="mb-1.5"><button type="button" onClick={() => downloadTemplateExcel("guru")} className="px-2 py-1 text-xs bg-emerald-700 text-white rounded font-bold">Unduh Format Excel Guru (.xlsx)</button></div>
+                    <input type="file" accept=".xlsx,.xls" onChange={handleImportExcelGuru} /></div>
                   <input value={newGuru.nama_guru} onChange={(e) => setNewGuru({ ...newGuru, nama_guru: e.target.value })} placeholder="Nama Guru" className="w-full border p-2 rounded" />
                   <input value={newGuru.mapel_diampu} onChange={(e) => setNewGuru({ ...newGuru, mapel_diampu: e.target.value })} placeholder="Mapel" className="w-full border p-2 rounded" />
                   <div className="grid grid-cols-2 gap-1"><input value={newGuru.username} onChange={(e) => setNewGuru({ ...newGuru, username: e.target.value })} placeholder="User" className="border p-2 rounded" /><input value={newGuru.password} onChange={(e) => setNewGuru({ ...newGuru, password: e.target.value })} placeholder="Pass" className="border p-2 rounded" /></div>
-                  <button onClick={async () => { await supabase.from("akun_guru").insert([newGuru]); setNewGuru({ username: "", password: "", nama_guru: "", mapel_diampu: "" }); loadAll(); }} className="w-full py-2 bg-emerald-800 text-white font-bold rounded">+ Simpan Guru</button>
-                  <div className="max-h-32 overflow-y-auto divide-y border rounded">{guruList.map((g) => (<div key={g.id} className="p-1.5 flex justify-between"><span>{g.nama_guru} ({g.mapel_diampu})</span><button onClick={async () => { await supabase.from("akun_guru").delete().eq("id", g.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
+                  <button onClick={async () => { if (!newGuru.nama_guru.trim() || !newGuru.mapel_diampu.trim() || !newGuru.username.trim() || !newGuru.password.trim()) { alert("Lengkapi Nama Guru, Mapel, Username, dan Password!"); return; }
+const { error } = await supabase.from("akun_guru").insert([{ nama_guru: newGuru.nama_guru.trim(), mapel_diampu: newGuru.mapel_diampu.trim(), username: newGuru.username.trim(), password: newGuru.password.trim() }]);
+if (error) { alert("Gagal menambah guru: " + error.message); return; }
+setNewGuru({ username: "", password: "", nama_guru: "", mapel_diampu: "" });
+alert("Akun guru berhasil ditambahkan!");
+await loadAll(); }} className="w-full py-2 bg-emerald-800 text-white font-bold rounded">+ Simpan Guru</button>
+                  <div className="max-h-32 overflow-y-auto divide-y border rounded">{guruList.map((g) => (<div key={g.id} className="p-1.5 flex items-center justify-between gap-2"><span>{g.nama_guru} ({g.mapel_diampu}) — <code className="text-xs">{g.username}</code></span><div className="flex gap-2"><button onClick={async () => { const pw = window.prompt(`Password baru untuk ${g.nama_guru} (${g.username}):`); if (!pw || !pw.trim()) return; const { error } = await supabase.from("akun_guru").update({ password: pw.trim() }).eq("id", g.id); if (error) { alert("Gagal reset password: " + error.message); return; } alert(`Password ${g.nama_guru} berhasil direset!`); await loadAll(); }} className="text-blue-700 font-bold text-xs">Reset Pass</button><button onClick={async () => { await supabase.from("akun_guru").delete().eq("id", g.id); loadAll(); }} className="text-red-600 font-bold text-xs">Hapus</button></div></div>))}</div>
                 </div>
                 <div className="bg-white p-4 rounded-xl shadow border space-y-2">
                   <h3 className="font-bold text-orange-950 border-b pb-1">3. Peserta & Tingkatan (Excel / Manual)</h3>
-                  <div className="p-2 bg-orange-50 border rounded"><p className="font-bold mb-1">Excel: <code>nomor_ujian, pin_peserta, nama_santri, tingkatan, kelas, ruang_ujian</code></p><input type="file" accept=".xlsx,.xls" onChange={handleImportExcelPeserta} /></div>
+                  <div className="p-2 bg-orange-50 border rounded space-y-1.5"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-bold">Excel Peserta: <code>nomor_ujian, pin_peserta, nama_santri, tingkatan, kelas, ruang_ujian</code></p><button type="button" onClick={() => downloadTemplateExcel("peserta")} className="px-2 py-1 text-xs bg-emerald-700 text-white rounded font-bold">Unduh Format .xlsx</button></div><input type="file" accept=".xlsx,.xls" onChange={handleImportExcelPeserta} /></div>
                   <div className="grid grid-cols-2 gap-1"><input value={newPeserta.nomor_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, nomor_ujian: e.target.value })} placeholder="No. Ujian" className="border p-2 rounded" /><input value={newPeserta.pin_peserta} onChange={(e) => setNewPeserta({ ...newPeserta, pin_peserta: e.target.value })} placeholder="PIN" className="border p-2 rounded" /></div>
                   <input value={newPeserta.nama_santri} onChange={(e) => setNewPeserta({ ...newPeserta, nama_santri: e.target.value })} placeholder="Nama Santri" className="w-full border p-2 rounded" />
                   <div className="grid grid-cols-3 gap-1"><select value={newPeserta.tingkatan} onChange={(e) => setNewPeserta({ ...newPeserta, tingkatan: e.target.value })} className="border p-2 rounded"><option>MI</option><option>Wustho</option><option>Ulya</option><option>Umum / PSB</option></select><input value={newPeserta.kelas} onChange={(e) => setNewPeserta({ ...newPeserta, kelas: e.target.value })} placeholder="Kelas" className="border p-2 rounded" /><input value={newPeserta.ruang_ujian} onChange={(e) => setNewPeserta({ ...newPeserta, ruang_ujian: e.target.value })} placeholder="Ruang" className="border p-2 rounded" /></div>
@@ -409,6 +467,7 @@ export default function CatRubathAlHikmahPro() {
                 </div>
               </div>
             )}
+            {adminTab === 7 && <ModulERapor rekapNilai={rekapNilai} cfg={cfg} />}
             {adminTab === 6 && (
               <div className="bg-white p-5 rounded-xl shadow border text-xs space-y-3">
                 <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-3">

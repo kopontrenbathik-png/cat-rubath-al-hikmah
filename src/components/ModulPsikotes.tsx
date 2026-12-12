@@ -175,7 +175,7 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
 
   const hitungHasilPsikotes = async (otomatis = false) => {
     if (!otomatis && Object.keys(jawaban).length < soalTes.length) {
-      if (!confirm(`Masih ada ${soalTes.length - Object.keys(jawaban).length} butir belum dijawab. Yakin selesai?`)) return;
+      return alert(`Masih ada ${soalTes.length - Object.keys(jawaban).length} pernyataan yang belum dijawab. Mohon lengkapi seluruh butir agar hasil akurat!`);
     }
     const pkt = paketList.find((x) => x.id === Number(selectedPaketId));
     const skorAspek: Record<string, { total: number; maks: number }> = {};
@@ -232,6 +232,9 @@ export default function ModulPsikotes({ onClose }: { onClose: () => void }) {
     });
     if (current) parsed.push(current);
     if (parsed.length === 0) return alert("Format tidak terbaca.");
+    const invalid = parsed.filter((x) => x.tipe_item === "PG" ? !/^[A-D]$/i.test(x.kunci_arah.charAt(0)) : !["+", "-"].includes(x.kunci_arah.trim()));
+    if (invalid.length > 0) return alert(`DITOLAK: Ada ${invalid.length} soal dengan kunci tidak valid! Pastikan PG memakai A/B/C/D dan Skala memakai + atau -.`);
+    parsed.forEach((x) => { if (x.tipe_item === "PG") x.kunci_arah = x.kunci_arah.trim().charAt(0).toUpperCase(); });
     await supabase.from("soal_psikotes").insert(parsed);
     alert(`Berhasil mengunggah ${parsed.length} butir soal!`);
     e.target.value = "";

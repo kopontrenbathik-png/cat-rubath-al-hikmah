@@ -43,23 +43,34 @@ export default function CatRubathAlHikmahPro() {
 
   useEffect(() => {
     if (view !== "ujian") { setPelanggaranCheat(0); return; }
+    let sudahTerkunci = false;
     const tangkapCurang = () => {
-      if (document.hidden) {
-        setPelanggaranCheat((prev) => {
-          const baru = prev + 1;
-          if (baru >= 3) {
-            alert("PELANGGARAN KE-3 TERDETEKSI! Anda keluar dari layar ujian sebanyak 3 kali. Ujian otomatis dihentikan dan dikumpulkan.");
-            selesaikanUjian(true);
-          } else {
-            alert(`PERINGATAN ANTI-CURANG (${baru}/3): Dilarang meninggalkan layar ujian atau membuka aplikasi/tab lain! Pelanggaran ke-3 akan otomatis menutup ujian Anda.`);
-          }
-          return baru;
-        });
+      if (document.hidden && !sudahTerkunci) {
+        sudahTerkunci = true;
+        setPelanggaranCheat(1);
+        const noPeserta = String(pesertaAktif?.nomor_ujian || "").trim();
+        const namaPeserta = String(pesertaAktif?.nama_santri || "Peserta").trim();
+        const tingkatPeserta = String(pesertaAktif?.tingkatan || "").trim();
+        const waktuKejadian = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        if (noPeserta) {
+          setTerkunciCurangMap((prev) => ({
+            ...prev,
+            [noPeserta]: {
+              waktu: waktuKejadian,
+              alasan: `Keluar tab/layar ujian (${namaPeserta}${tingkatPeserta ? ` - ${tingkatPeserta}` : ""})`,
+            },
+          }));
+        }
+        alert(
+          `UJIAN DIHENTIKAN OTOMATIS! Terdeteksi keluar dari tab/layar ujian pada pukul ${waktuKejadian}. ` +
+          `Sesi ujian langsung diselesaikan dan akun dikunci. Silakan temui pengawas/operator untuk mendapat teguran dan pembukaan akses ulang.`
+        );
+        selesaikanUjian(true);
       }
     };
     document.addEventListener("visibilitychange", tangkapCurang);
     return () => document.removeEventListener("visibilitychange", tangkapCurang);
-  }, [view]);
+  }, [view, pesertaAktif]);
   const [hasilAkhir, setHasilAkhir] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [newJudulInfo, setNewJudulInfo] = useState("");
@@ -419,6 +430,41 @@ export default function CatRubathAlHikmahPro() {
         )}
         {view === "admin" && (
           <div className="space-y-4">
+            {Object.keys(terkunciCurangMap).length > 0 && (
+              <div className="bg-red-50 border-2 border-red-400 p-4 rounded-xl shadow space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-red-900">
+                    Peringatan Anti-Curang: {Object.keys(terkunciCurangMap).length} Peserta Terkunci Karena Keluar Layar/Tab
+                  </h3>
+                  <span className="text-xs text-red-700 font-medium">
+                    Berikan teguran/peringatan terlebih dahulu sebelum membuka blokir.
+                  </span>
+                </div>
+                <div className="divide-y divide-red-200 bg-white rounded-lg border border-red-200 text-xs">
+                  {Object.entries(terkunciCurangMap).map(([noUjianKunci, detail]) => (
+                    <div key={noUjianKunci} className="p-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <b className="text-red-950 font-mono">{noUjianKunci}</b> — {detail.alasan}{" "}
+                        <span className="text-stone-500">(Pukul {detail.waktu})</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTerkunciCurangMap((prev) => {
+                            const next = { ...prev };
+                            delete next[noUjianKunci];
+                            return next;
+                          });
+                        }}
+                        className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded"
+                      >
+                        Buka Blokir / Aktifkan Kembali
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="bg-white p-3 rounded-xl shadow border flex flex-wrap justify-between items-center gap-2">
               <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Serentak" }, { id: 5, l: "5. Operator, Guru & Peserta" }, { id: 6, l: "6. Ranking" }, { id: 7, l: "7. E-Rapor" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
               <div className="flex items-center gap-2 text-xs"><span className="font-bold text-emerald-900">[{operatorAktif?.nama_operator}]</span><button onClick={() => setView("portal")} className="px-3 py-1.5 bg-red-600 text-white rounded font-bold">Logout</button></div>

@@ -1,7 +1,7 @@
 "use client";
 import ModulERapor from "@/components/ModulERapor";
 import ModulPsikotes from "@/components/ModulPsikotes";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
 import { supabase } from "@/lib/supabase";
@@ -42,7 +42,106 @@ export default function CatRubathAlHikmahPro() {
   const [pelanggaranCheat, setPelanggaranCheat] = useState(0);
 
   useEffect(() => {
-    if (view !== "ujian") { setPelanggaranCheat(0); return; }
+    if (view !== "ujian") {
+      setPelanggaranCheat(0);
+      setCamAktif(false);
+      if (streamCamRef.current) {
+        streamCamRef.current.getTracks().forEach((tr: any) => tr.stop());
+        streamCamRef.current = null;
+      }
+      return;
+    }
+
+    let aktif = true;
+    setCamError("");
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      navigator.mediaDevices
+        .getUserMedia({ video: { facingMode: "user", width: 240, height: 180 }, audio: false })
+        .then((stream) => {
+          if (!aktif) {
+            stream.getTracks().forEach((tr: any) => tr.stop());
+            return;
+          }
+          streamCamRef.current = stream;
+          setCamAktif(true);
+          if (videoCamRef.current) {
+            videoCamRef.current.srcObject = stream;
+            videoCamRef.current.play().catch(() => {});
+          }
+        })
+        .catch(() => {
+          if (aktif) {
+            setCamAktif(false);
+            setCamError("Kamera belum diizinkan/tersedia di perangkat ini.");
+          }
+        });
+    } else {
+      setCamError("Browser tidak mendukung akses kamera.");
+    }
+
+    const kirimTelemetri = (statusOverride?: "UJIAN" | "TERKUNCI" | "SELESAI") => {
+      const noPeserta = String(pesertaAktif?.nomor_ujian || "").trim();
+      if (!noPeserta || !pantauChannelRef.current) return;
+      const totalSoal = examQuestions.length;
+      const nomorRagu: number[] = [];
+      const nomorBelum: number[] = [];
+      let terjawab = 0;
+
+      examQuestions.forEach((q: any, idx: number) => {
+        const val = String(answers[q.id] ?? "").trim();
+        const isRagu = Boolean(raguList[q.id]);
+        if (isRagu) nomorRagu.push(idx + 1);
+        if (val.length > 0) {
+          terjawab += 1;
+        } else {
+          nomorBelum.push(idx + 1);
+        }
+      });
+
+      let fotoCam = "";
+      try {
+        if (videoCamRef.current && canvasCamRef.current && videoCamRef.current.readyState >= 2) {
+          const ctx = canvasCamRef.current.getContext("2d");
+          if (ctx) {
+            canvasCamRef.current.width = 160;
+            canvasCamRef.current.height = 120;
+            ctx.drawImage(videoCamRef.current, 0, 0, 160, 120);
+            fotoCam = canvasCamRef.current.toDataURL("image/jpeg", 0.45);
+          }
+        }
+      } catch {}
+
+      const payload = {
+        nomor_ujian: noPeserta,
+        nama_santri: String(pesertaAktif?.nama_santri || "Peserta").trim(),
+        tingkatan: String(pesertaAktif?.tingkatan || "MI").trim(),
+        kelas: String(pesertaAktif?.kelas || "-").trim(),
+        ruang_ujian: String(pesertaAktif?.ruang_ujian || "-").trim(),
+        mapel: String(sesiUjianPeserta?.mapel_aktif || "Ujian").trim(),
+        soalKe: Math.min(currentIdx + 1, Math.max(totalSoal, 1)),
+        totalSoal,
+        terjawab,
+        belumDijawab: Math.max(totalSoal - terjawab, 0),
+        raguCount: nomorRagu.length,
+        nomorRagu,
+        nomorBelum,
+        sisaDetik,
+        status: statusOverride || "UJIAN",
+        fotoCam,
+        lastUpdate: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      };
+
+      setLivePesertaMap((prev) => ({ ...prev, [noPeserta]: payload }));
+      pantauChannelRef.current.send({
+        type: "broadcast",
+        event: "telemetri",
+        payload,
+      });
+    };
+
+    kirimTelemetri("UJIAN");
+    const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 4000);
+
     let sudahTerkunci = false;
     const tangkapCurang = () => {
       if (document.hidden && !sudahTerkunci) {
@@ -52,14 +151,18 @@ export default function CatRubathAlHikmahPro() {
         const namaPeserta = String(pesertaAktif?.nama_santri || "Peserta").trim();
         const tingkatPeserta = String(pesertaAktif?.tingkatan || "").trim();
         const waktuKejadian = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        const alasan = `Keluar tab/layar ujian (${namaPeserta}${tingkatPeserta ? ` - ${tingkatPeserta}` : ""})`;
         if (noPeserta) {
           setTerkunciCurangMap((prev) => ({
             ...prev,
-            [noPeserta]: {
-              waktu: waktuKejadian,
-              alasan: `Keluar tab/layar ujian (${namaPeserta}${tingkatPeserta ? ` - ${tingkatPeserta}` : ""})`,
-            },
+            [noPeserta]: { waktu: waktuKejadian, alasan },
           }));
+          pantauChannelRef.current?.send({
+            type: "broadcast",
+            event: "pelanggaran",
+            payload: { nomor_ujian: noPeserta, waktu: waktuKejadian, alasan },
+          });
+          kirimTelemetri("TERKUNCI");
         }
         alert(
           `UJIAN DIHENTIKAN OTOMATIS! Terdeteksi keluar dari tab/layar ujian pada pukul ${waktuKejadian}. ` +
@@ -68,9 +171,18 @@ export default function CatRubathAlHikmahPro() {
         selesaikanUjian(true);
       }
     };
+
     document.addEventListener("visibilitychange", tangkapCurang);
-    return () => document.removeEventListener("visibilitychange", tangkapCurang);
-  }, [view, pesertaAktif]);
+    return () => {
+      aktif = false;
+      clearInterval(intervalPantau);
+      document.removeEventListener("visibilitychange", tangkapCurang);
+      if (streamCamRef.current) {
+        streamCamRef.current.getTracks().forEach((tr: any) => tr.stop());
+        streamCamRef.current = null;
+      }
+    };
+  }, [view, pesertaAktif, examQuestions, answers, raguList, currentIdx, sisaDetik, sesiUjianPeserta]);
   const [hasilAkhir, setHasilAkhir] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [newJudulInfo, setNewJudulInfo] = useState("");
@@ -91,6 +203,31 @@ export default function CatRubathAlHikmahPro() {
   const [mapelTambahan, setMapelTambahan] = useState<string[]>([]);
   const [inputMapelBaru, setInputMapelBaru] = useState("");
   const [terkunciCurangMap, setTerkunciCurangMap] = useState<Record<string, { waktu: string; alasan: string }>>({});
+  const [livePesertaMap, setLivePesertaMap] = useState<Record<string, {
+    nomor_ujian: string;
+    nama_santri: string;
+    tingkatan: string;
+    kelas: string;
+    ruang_ujian: string;
+    mapel: string;
+    soalKe: number;
+    totalSoal: number;
+    terjawab: number;
+    belumDijawab: number;
+    raguCount: number;
+    nomorRagu: number[];
+    nomorBelum: number[];
+    sisaDetik: number;
+    status: "UJIAN" | "TERKUNCI" | "SELESAI";
+    fotoCam?: string;
+    lastUpdate: string;
+  }>>({});
+  const [camAktif, setCamAktif] = useState(false);
+  const [camError, setCamError] = useState("");
+  const videoCamRef = useRef<HTMLVideoElement | null>(null);
+  const canvasCamRef = useRef<HTMLCanvasElement | null>(null);
+  const streamCamRef = useRef<MediaStream | null>(null);
+  const pantauChannelRef = useRef<any>(null);
 
   const loadAll = async () => {
     const { data: c } = await supabase.from("pengaturan_pusat").select("*").eq("id", 1).single();
@@ -112,6 +249,50 @@ export default function CatRubathAlHikmahPro() {
   };
 
   useEffect(() => { loadAll(); }, []);
+  useEffect(() => {
+    const ch = supabase.channel("pantau-cat-rubath-al-hikmah", {
+      config: { broadcast: { self: false } },
+    });
+    ch.on("broadcast", { event: "telemetri" }, ({ payload }) => {
+      if (!payload || !payload.nomor_ujian) return;
+      setLivePesertaMap((prev) => ({
+        ...prev,
+        [payload.nomor_ujian]: payload,
+      }));
+    });
+    ch.on("broadcast", { event: "pelanggaran" }, ({ payload }) => {
+      if (!payload || !payload.nomor_ujian) return;
+      setTerkunciCurangMap((prev) => ({
+        ...prev,
+        [payload.nomor_ujian]: {
+          waktu: payload.waktu || new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+          alasan: payload.alasan || "Keluar tab/layar ujian",
+        },
+      }));
+      setLivePesertaMap((prev) => {
+        const ada = prev[payload.nomor_ujian];
+        if (!ada) return prev;
+        return {
+          ...prev,
+          [payload.nomor_ujian]: { ...ada, status: "TERKUNCI", lastUpdate: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) },
+        };
+      });
+    });
+    ch.on("broadcast", { event: "buka_blokir" }, ({ payload }) => {
+      if (!payload || !payload.nomor_ujian) return;
+      setTerkunciCurangMap((prev) => {
+        const next = { ...prev };
+        delete next[payload.nomor_ujian];
+        return next;
+      });
+    });
+    ch.subscribe();
+    pantauChannelRef.current = ch;
+    return () => {
+      supabase.removeChannel(ch);
+      pantauChannelRef.current = null;
+    };
+  }, []);
   useEffect(() => {
     try {
       const m = localStorage.getItem("cat_mapel_tambahan");
@@ -371,7 +552,7 @@ export default function CatRubathAlHikmahPro() {
           <div className="space-y-4">
             <div className="bg-white p-3.5 rounded-xl shadow border flex flex-wrap justify-between items-center gap-2 text-xs">
               <div>Peserta: <b>{pesertaAktif?.nama_santri}</b> ({pesertaAktif?.tingkatan} • {pesertaAktif?.kelas}) • <b>{pesertaAktif?.ruang_ujian}</b></div>
-              <div className="flex items-center gap-2"><span className="bg-red-100 text-red-800 border border-red-300 px-2.5 py-1 rounded font-bold">Mode Anti-Curang Aktif (Pelanggaran: {pelanggaranCheat}/3)</span><div className="font-mono text-base font-extrabold text-white bg-orange-600 px-4 py-1 rounded-lg">WAKTU: {formatWaktu(sisaDetik)}</div></div>
+              <div className="flex items-center gap-2"><span className="bg-red-100 text-red-800 border border-red-300 px-2.5 py-1 rounded font-bold">Mode Anti-Curang Aktif</span><span className={`px-2.5 py-1 rounded font-bold border ${camAktif ? "bg-emerald-100 text-emerald-900 border-emerald-300" : "bg-amber-100 text-amber-900 border-amber-300"}`}>{camAktif ? "On-Cam Aktif" : "On-Cam Menunggu"}</span><video ref={videoCamRef} muted playsInline className="hidden" /><canvas ref={canvasCamRef} className="hidden" /><div className="font-mono text-base font-extrabold text-white bg-orange-600 px-4 py-1 rounded-lg">WAKTU: {formatWaktu(sisaDetik)}</div></div>
             </div>
             <div className="grid md:grid-cols-4 gap-4">
               <div className="md:col-span-3 bg-white p-6 rounded-xl shadow border">
@@ -455,6 +636,11 @@ export default function CatRubathAlHikmahPro() {
                             delete next[noUjianKunci];
                             return next;
                           });
+                          pantauChannelRef.current?.send({
+                            type: "broadcast",
+                            event: "buka_blokir",
+                            payload: { nomor_ujian: noUjianKunci },
+                          });
                         }}
                         className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded"
                       >
@@ -466,7 +652,7 @@ export default function CatRubathAlHikmahPro() {
               </div>
             )}
             <div className="bg-white p-3 rounded-xl shadow border flex flex-wrap justify-between items-center gap-2">
-              <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Serentak" }, { id: 5, l: "5. Operator, Guru & Peserta" }, { id: 6, l: "6. Ranking" }, { id: 7, l: "7. E-Rapor" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
+              <div className="flex flex-wrap gap-1.5">{[{ id: 1, l: "1. Tampilan" }, { id: 2, l: "2. Penilaian" }, { id: 3, l: "3. Bank Soal" }, { id: 4, l: "4. Sesi Serentak" }, { id: 5, l: "5. Operator, Guru & Peserta" }, { id: 6, l: "6. Ranking" }, { id: 7, l: "7. E-Rapor" }, { id: 8, l: "8. Pemantau Live" }].map((t) => (<button key={t.id} onClick={() => setAdminTab(t.id)} className={`px-3 py-1.5 rounded text-xs font-bold ${adminTab === t.id ? "bg-emerald-900 text-white" : "bg-stone-100"}`}>{t.l}</button>))}</div>
               <div className="flex items-center gap-2 text-xs"><span className="font-bold text-emerald-900">[{operatorAktif?.nama_operator}]</span><button onClick={() => setView("portal")} className="px-3 py-1.5 bg-red-600 text-white rounded font-bold">Logout</button></div>
             </div>
             {adminTab === 1 && (

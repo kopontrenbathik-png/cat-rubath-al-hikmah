@@ -133,12 +133,17 @@ export default function CatRubathAlHikmahPro() {
     if (infoBlokir) {
       return alert(`Akses login ${peserta.nomor_ujian} (${peserta.nama_santri}) dikunci karena terdeteksi keluar layar ujian pada ${infoBlokir.waktu}. Minta operator membuka izin login ulang setelah peringatan lisan pengawas.`);
     }
-    const tingkatSantri = peserta.tingkatan || "MI";
-    const sesiTingkat = sesiList.find((x) => x.tingkatan === tingkatSantri);
+    const tingkatSantri = String(peserta.tingkatan || "MI").trim();
+    const sesiTingkat = sesiList.find((x) => String(x.tingkatan || "").trim().toLowerCase() === tingkatSantri.toLowerCase());
     if (!sesiTingkat || sesiTingkat.status_ujian !== "DIBUKA") return alert(`Sesi ujian untuk tingkatan ${tingkatSantri} saat ini sedang DITUTUP.`);
-    if (pinRuangInput.trim() !== sesiTingkat.pin_ruang.trim()) return alert(`PIN Ruang salah untuk tingkatan ${tingkatSantri}!`);
+    if (pinRuangInput.trim() !== String(sesiTingkat.pin_ruang || "").trim()) return alert(`PIN Ruang salah untuk tingkatan ${tingkatSantri}!`);
 
-    let soalAktif = allQuestions.filter((q) => (q.tingkatan || "MI") === tingkatSantri && q.kategori === sesiTingkat.kategori_aktif && q.mapel.toLowerCase() === sesiTingkat.mapel_aktif.toLowerCase() && q.is_selected !== false);
+    let soalAktif = allQuestions.filter((q) =>
+      String(q.tingkatan || "MI").trim().toLowerCase() === tingkatSantri.toLowerCase() &&
+      String(q.kategori || "").trim().toLowerCase() === String(sesiTingkat.kategori_aktif || "").trim().toLowerCase() &&
+      String(q.mapel || "").trim().toLowerCase() === String(sesiTingkat.mapel_aktif || "").trim().toLowerCase() &&
+      q.is_selected !== false
+    );
     if (soalAktif.length === 0) return alert(`Belum ada soal aktif untuk ${tingkatSantri} - ${sesiTingkat.mapel_aktif}.`);
     if (sesiTingkat.acak_soal) soalAktif = [...soalAktif].sort(() => Math.random() - 0.5);
 
@@ -233,10 +238,33 @@ export default function CatRubathAlHikmahPro() {
     reader.onload = async (evt) => {
       const wb = XLSX.read(evt.target?.result, { type: "binary" });
       const rows: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
-      const payload = rows.map((r) => ({ nomor_ujian: String(r.nomor_ujian || r.No_Ujian || ""), pin_peserta: String(r.pin_peserta || r.PIN || ""), nama_santri: String(r.nama_santri || r.Nama || ""), tingkatan: String(r.tingkatan || r.Tingkatan || "MI"), kelas: String(r.kelas || r.Kelas || "Umum"), ruang_ujian: String(r.ruang_ujian || r.Ruang || "Ruang 01"), kategori_tes: "Ujian Formal Pondok Pesantren" })).filter((x) => x.nomor_ujian && x.pin_peserta);
+      const pick = (row: any, keys: string[]) => {
+        for (const k of keys) {
+          if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== "") return String(row[k]).trim();
+        }
+        const lowerMap: Record<string, any> = {};
+        Object.keys(row).forEach((key) => { lowerMap[key.toLowerCase().replace(/[^a-z0-9]/g, "")] = row[key]; });
+        for (const k of keys) {
+          const norm = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+          if (lowerMap[norm] !== undefined && lowerMap[norm] !== null && String(lowerMap[norm]).trim() !== "") {
+            return String(lowerMap[norm]).trim();
+          }
+        }
+        return "";
+      };
+      const payload = rows.map((r) => ({
+        nomor_ujian: pick(r, ["nomor_ujian", "No_Ujian", "No. Ujian", "Nomor Ujian", "no_ujian"]),
+        pin_peserta: pick(r, ["pin_peserta", "PIN", "Pin", "PIN Peserta", "pin"]),
+        nama_santri: pick(r, ["nama_santri", "Nama", "Nama Santri", "nama"]),
+        tingkatan: pick(r, ["tingkatan", "Tingkatan", "Jenjang"]) || "MI",
+        kelas: pick(r, ["kelas", "Kelas"]) || "Umum",
+        ruang_ujian: pick(r, ["ruang_ujian", "Ruang", "Ruang Ujian", "Ruang Tes"]) || "Ruang 01",
+        kategori_tes: "Ujian Formal Pondok Pesantren"
+      })).filter((x) => x.nomor_ujian && x.pin_peserta);
       if (payload.length === 0) return alert("Kolom Excel Peserta: nomor_ujian, pin_peserta, nama_santri, tingkatan, kelas, ruang_ujian");
-      await supabase.from("peserta_ujian").upsert(payload, { onConflict: "nomor_ujian" });
-      alert(`Berhasil mengimpor ${payload.length} peserta ujian!`); loadAll();
+      const { error } = await supabase.from("peserta_ujian").upsert(payload, { onConflict: "nomor_ujian" });
+      if (error) return alert("Gagal menyimpan peserta ke database: " + error.message);
+      alert(`Berhasil mengimpor ${payload.length} peserta ujian!`); await loadAll();
     };
     reader.readAsBinaryString(file); e.target.value = "";
   };

@@ -77,6 +77,9 @@ export default function CatRubathAlHikmahPro() {
   const [filterRuang, setFilterRuang] = useState("SEMUA");
   const [filterKelas, setFilterKelas] = useState("SEMUA");
   const [filterRekapTingkat, setFilterRekapTingkat] = useState("SEMUA");
+  const [mapelTambahan, setMapelTambahan] = useState<string[]>([]);
+  const [inputMapelBaru, setInputMapelBaru] = useState("");
+  const [terkunciCurangMap, setTerkunciCurangMap] = useState<Record<string, { waktu: string; alasan: string }>>({});
 
   const loadAll = async () => {
     const { data: c } = await supabase.from("pengaturan_pusat").select("*").eq("id", 1).single();
@@ -111,6 +114,10 @@ export default function CatRubathAlHikmahPro() {
     if (!noUjian || !pinPeserta || !pinRuangInput) return alert("Lengkapi Nomor Ujian, PIN Peserta, dan PIN Ruang!");
     const { data: peserta } = await supabase.from("peserta_ujian").select("*").eq("nomor_ujian", noUjian.trim()).eq("pin_peserta", pinPeserta.trim()).single();
     if (!peserta) return alert("Nomor Ujian atau PIN Peserta tidak terdaftar!");
+    const infoBlokir = terkunciCurangMap[peserta.nomor_ujian];
+    if (infoBlokir) {
+      return alert(`Akses login ${peserta.nomor_ujian} (${peserta.nama_santri}) dikunci karena terdeteksi keluar layar ujian pada ${infoBlokir.waktu}. Minta operator membuka izin login ulang setelah peringatan lisan pengawas.`);
+    }
     const tingkatSantri = peserta.tingkatan || "MI";
     const sesiTingkat = sesiList.find((x) => x.tingkatan === tingkatSantri);
     if (!sesiTingkat || sesiTingkat.status_ujian !== "DIBUKA") return alert(`Sesi ujian untuk tingkatan ${tingkatSantri} saat ini sedang DITUTUP.`);
@@ -413,6 +420,32 @@ export default function CatRubathAlHikmahPro() {
             {adminTab === 4 && (
               <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
                 <h3 className="font-bold text-sm text-emerald-950 border-b pb-2">Pengaturan Sesi Ujian Serentak per Tingkatan</h3>
+                <div className="my-3 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-emerald-950">Tambah Mata Pelajaran Dinamis:</span>
+                  <input
+                    value={inputMapelBaru}
+                    onChange={(e) => setInputMapelBaru(e.target.value)}
+                    placeholder="Contoh: Nahwu, Sharaf, SKI, Akidah Akhlak..."
+                    className="border rounded px-2.5 py-1.5 bg-white min-w-[220px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bersih = inputMapelBaru.trim();
+                      if (!bersih) return;
+                      setMapelTambahan((prev) => prev.some((m) => m.toLowerCase() === bersih.toLowerCase()) ? prev : [...prev, bersih]);
+                      setInputMapelBaru("");
+                    }}
+                    className="px-3 py-1.5 bg-emerald-800 text-white font-bold rounded"
+                  >
+                    + Tambah Mapel
+                  </button>
+                  {mapelTambahan.length > 0 && (
+                    <span className="text-emerald-900">
+                      Mapel baru ditambahkan: <b>{mapelTambahan.join(", ")}</b>
+                    </span>
+                  )}
+                </div>
                 <div className="grid md:grid-cols-4 gap-3">
                   {sesiList.map((s) => (
                     <div key={s.id} className="p-3.5 border rounded-xl bg-stone-50 space-y-2.5">
@@ -426,6 +459,36 @@ export default function CatRubathAlHikmahPro() {
                       <button onClick={async () => { await supabase.from("sesi_tingkatan").update(s).eq("id", s.id); alert(`Sesi tingkat ${s.tingkatan} berhasil diterapkan!`); loadAll(); }} className="w-full py-2 bg-orange-600 text-white font-bold rounded">Terapkan Sesi {s.tingkatan}</button>
                     </div>
                   ))}
+                </div>
+                <div className="mt-4 p-3.5 rounded-xl border border-red-200 bg-red-50/70 space-y-2 text-xs">
+                  <div className="font-bold text-red-900">Kontrol Anti-Cheating: Buka Akses Login Ulang Santri (Setelah Peringatan Lisan Pengawas)</div>
+                  {Object.keys(terkunciCurangMap).length === 0 ? (
+                    <p className="text-stone-600">Belum ada santri yang otomatis dihentikan akibat keluar layar ujian pada sesi ini.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {Object.entries(terkunciCurangMap).map(([noPeserta, info]) => (
+                        <div key={noPeserta} className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded border">
+                          <div>
+                            <b>No. Ujian: {noPeserta}</b> • Jam: {info.waktu} — <span className="text-red-700">{info.alasan}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTerkunciCurangMap((prev) => {
+                                const salinan = { ...prev };
+                                delete salinan[noPeserta];
+                                return salinan;
+                              });
+                              alert(`Akses login ulang untuk peserta ${noPeserta} telah dibuka.`);
+                            }}
+                            className="px-3 py-1 bg-emerald-700 text-white font-bold rounded"
+                          >
+                            Izinkan Login Ulang
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

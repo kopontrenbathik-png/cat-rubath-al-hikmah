@@ -102,6 +102,21 @@ export default function CatRubathAlHikmahPro() {
 
   useEffect(() => { loadAll(); }, []);
   useEffect(() => {
+    try {
+      const m = localStorage.getItem("cat_mapel_tambahan");
+      if (m) setMapelTambahan(JSON.parse(m));
+      const k = localStorage.getItem("cat_terkunci_curang");
+      if (k) setTerkunciCurangMap(JSON.parse(k));
+    } catch {}
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem("cat_mapel_tambahan", JSON.stringify(mapelTambahan)); } catch {}
+  }, [mapelTambahan]);
+  useEffect(() => {
+    try { localStorage.setItem("cat_terkunci_curang", JSON.stringify(terkunciCurangMap)); } catch {}
+  }, [terkunciCurangMap]);
+
+  useEffect(() => {
     if (view !== "ujian") return;
     const t = setInterval(() => {
       setSisaDetik((prev) => { if (prev <= 1) { clearInterval(t); selesaikanUjian(true); return 0; } return prev - 1; });
@@ -262,7 +277,7 @@ export default function CatRubathAlHikmahPro() {
   };
 
   const simpanPengaturanPusat = async () => { await supabase.from("pengaturan_pusat").update(cfg).eq("id", 1); alert("Pengaturan disimpan!"); loadAll(); };
-  const daftarMapelTersedia = Array.from(new Set(allQuestions.map((q) => q.mapel).filter(Boolean)));
+  const daftarMapelTersedia = Array.from(new Set([...allQuestions.map((q) => q.mapel).filter(Boolean), ...mapelTambahan]));
   const soalTersaring = allQuestions.filter((q) => (filterSoalTingkat === "SEMUA" || (q.tingkatan || "MI") === filterSoalTingkat) && (filterSoalKategori === "SEMUA" || q.kategori === filterSoalKategori) && (filterSoalMapel === "SEMUA" || q.mapel === filterSoalMapel));
   const rekapTersaring = [...rekapNilai].filter((r) => (filterRekapTingkat === "SEMUA" || (r.tingkatan || "MI") === filterRekapTingkat) && (filterRuang === "SEMUA" || r.ruang_ujian === filterRuang) && (filterKelas === "SEMUA" || (r.kelas || "Umum") === filterKelas)).sort((a, b) => Number(b.nilai) - Number(a.nilai));
   const handleDownloadExcel = () => {

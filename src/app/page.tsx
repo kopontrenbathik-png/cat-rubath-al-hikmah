@@ -514,10 +514,12 @@ export default function CatRubathAlHikmahPro() {
             <img src="/logo.png" alt="Logo" className="w-12 h-12 rounded-full object-cover bg-white p-0.5 border-2 border-orange-500" />
             <div><h1 className="font-bold text-base md:text-xl">{cfg.nama_pondok}</h1><p className="text-xs text-emerald-200">{cfg.sub_judul}</p></div>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => setView("login_staff")} className="px-3 py-1.5 text-xs bg-orange-600 rounded font-bold">Login Guru / Operator</button>
-            <button onClick={() => setView("psikotes")} className="px-3 py-1.5 text-xs bg-teal-700 hover:bg-teal-600 rounded font-bold">Tes Psikologi & Bakat</button>
-          </div>
+          {view !== "ujian" && (
+            <div className="flex gap-2">
+              <button onClick={() => setView("login_staff")} className="px-3 py-1.5 text-xs bg-orange-600 rounded font-bold">Login Guru / Operator</button>
+              <button onClick={() => setView("psikotes")} className="px-3 py-1.5 text-xs bg-teal-700 hover:bg-teal-600 rounded font-bold">Tes Psikologi & Bakat</button>
+            </div>
+          )}
         </div>
       </header>
       <main className="max-w-6xl mx-auto p-4 md:p-6">
@@ -818,6 +820,119 @@ await loadAll(); }} className="w-full py-2 bg-emerald-800 text-white font-bold r
                   <button onClick={handleDownloadExcel} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Download Ranking Excel (.xlsx)</button>
                 </div>
                 <table className="w-full text-left border-collapse"><thead><tr className="bg-stone-100 border-b"><th className="p-2">Rank</th><th className="p-2">No. Ujian</th><th className="p-2">Nama Santri</th><th className="p-2">Tingkat</th><th className="p-2">Kelas</th><th className="p-2">Ruang</th><th className="p-2">Mapel</th><th className="p-2">Total</th><th className="p-2">Status</th></tr></thead><tbody>{rekapTersaring.map((r, idx) => (<tr key={r.id} className="border-b"><td className="p-2 font-bold text-orange-700">#{idx + 1}</td><td className="p-2">{r.nis}</td><td className="p-2 font-bold">{r.nama_santri}</td><td className="p-2 font-bold">{r.tingkatan || "MI"}</td><td className="p-2">{r.kelas || "Umum"}</td><td className="p-2">{r.ruang_ujian}</td><td className="p-2">{r.mapel}</td><td className="p-2 font-extrabold text-emerald-900">{r.nilai}</td><td className="p-2 font-bold">{r.nilai >= cfg.kkm ? "LULUS" : "REMEDIAL"}</td></tr>))}</tbody></table>
+              </div>
+            )}
+            {adminTab === 8 && (
+              <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-emerald-950">Dashboard Pemantau Ujian Real-Time (Progres Soal & On-Cam)</h3>
+                    <p className="text-stone-500">Memantau status pengerjaan soal (terjawab, belum dijawab, ragu/dilewati), pelanggaran keluar tab, dan kamera peserta secara langsung.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 font-bold">
+                    <span className="px-3 py-1 rounded bg-emerald-100 text-emerald-900">
+                      Sedang Ujian: {Object.values(livePesertaMap).filter((x) => x.status === "UJIAN").length}
+                    </span>
+                    <span className="px-3 py-1 rounded bg-red-100 text-red-900">
+                      Terkunci Curang: {Object.keys(terkunciCurangMap).length}
+                    </span>
+                  </div>
+                </div>
+
+                {Object.keys(livePesertaMap).length === 0 ? (
+                  <div className="p-6 text-center text-stone-500 bg-stone-50 rounded-lg border">
+                    Belum ada peserta yang mengirimkan telemetri ujian aktif saat ini. Ketika peserta masuk ke ruang ujian, progres soal dan kamera On-Cam akan muncul otomatis di sini.
+                  </div>
+                ) : (
+                  <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {Object.values(livePesertaMap).map((pLive) => {
+                      const sedangTerkunci = Boolean(terkunciCurangMap[pLive.nomor_ujian]) || pLive.status === "TERKUNCI";
+                      return (
+                        <div
+                          key={pLive.nomor_ujian}
+                          className={`p-4 rounded-xl border-2 space-y-3 ${
+                            sedangTerkunci ? "border-red-400 bg-red-50/40" : "border-emerald-200 bg-white"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="font-bold text-sm text-emerald-950">{pLive.nama_santri}</div>
+                              <div className="font-mono text-[11px] text-stone-600">{pLive.nomor_ujian} • {pLive.tingkatan} / {pLive.kelas}</div>
+                              <div className="text-[11px] text-stone-500">{pLive.ruang_ujian} • {pLive.mapel}</div>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                              sedangTerkunci ? "bg-red-600 text-white" : "bg-emerald-700 text-white"
+                            }`}>
+                              {sedangTerkunci ? "TERKUNCI CURANG" : "LIVE UJIAN"}
+                            </span>
+                          </div>
+
+                          <div className="bg-stone-900 rounded-lg overflow-hidden border border-stone-700 h-32 flex items-center justify-center relative">
+                            {pLive.fotoCam ? (
+                              <img src={pLive.fotoCam} alt={`Kamera ${pLive.nama_santri}`} className="w-full h-full object-cover" />
+                            ) : (
+                              <span className="text-stone-400 text-[11px] px-3 text-center">Menunggu frame kamera On-Cam peserta...</span>
+                            )}
+                            <span className="absolute bottom-1.5 right-1.5 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded font-mono">
+                              Update {pLive.lastUpdate}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 text-center font-bold">
+                            <div className="p-2 rounded bg-emerald-50 border border-emerald-200">
+                              <div className="text-emerald-800 text-sm">{pLive.terjawab}</div>
+                              <div className="text-[10px] text-stone-600">Dijawab</div>
+                            </div>
+                            <div className="p-2 rounded bg-stone-100 border border-stone-200">
+                              <div className="text-stone-800 text-sm">{pLive.belumDijawab}</div>
+                              <div className="text-[10px] text-stone-600">Belum Dijawab</div>
+                            </div>
+                            <div className="p-2 rounded bg-amber-50 border border-amber-200">
+                              <div className="text-amber-800 text-sm">{pLive.raguCount}</div>
+                              <div className="text-[10px] text-stone-600">Ragu / Dilewati</div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1 text-[11px]">
+                            <div>
+                              <span className="font-bold text-stone-700">Posisi Soal:</span> Soal #{pLive.soalKe} dari {pLive.totalSoal} •{" "}
+                              <span className="font-bold text-orange-700">Sisa: {formatWaktu(pLive.sisaDetik)}</span>
+                            </div>
+                            <div>
+                              <span className="font-bold text-amber-800">Ragu / Dilewati:</span>{" "}
+                              {pLive.nomorRagu.length > 0 ? `No. ${pLive.nomorRagu.join(", ")}` : "Tidak ada"}
+                            </div>
+                            <div>
+                              <span className="font-bold text-stone-700">Belum Dijawab:</span>{" "}
+                              {pLive.nomorBelum.length > 0 ? `No. ${pLive.nomorBelum.slice(0, 15).join(", ")}${pLive.nomorBelum.length > 15 ? "..." : ""}` : "Semua terjawab"}
+                            </div>
+                          </div>
+
+                          {sedangTerkunci && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTerkunciCurangMap((prev) => {
+                                  const next = { ...prev };
+                                  delete next[pLive.nomor_ujian];
+                                  return next;
+                                });
+                                pantauChannelRef.current?.send({
+                                  type: "broadcast",
+                                  event: "buka_blokir",
+                                  payload: { nomor_ujian: pLive.nomor_ujian },
+                                });
+                              }}
+                              className="w-full py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded"
+                            >
+                              Buka Blokir Peserta Setelah Teguran
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

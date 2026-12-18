@@ -497,6 +497,23 @@ export default function CatRubathAlHikmahPro() {
   };
 
   const simpanPengaturanPusat = async () => { await supabase.from("pengaturan_pusat").update(cfg).eq("id", 1); alert("Pengaturan disimpan!"); loadAll(); };
+  const hapusRekapBaris = async (row: any) => {
+    const label = `${row.nis || "-"} - ${row.nama_santri || "Peserta"} (${row.mapel || "-"}, nilai ${row.nilai ?? 0})`;
+    if (!confirm(`Hapus data rekap/ranking ini?
+${label}`)) return;
+    const { error } = await supabase.from("rekap_nilai").delete().eq("id", row.id);
+    if (error) return alert("Gagal menghapus data: " + error.message);
+    await loadAll();
+  };
+
+  const resetSemuaRekap = async () => {
+    if (!confirm("PERINGATAN: Hapus SEMUA data rekap/ranking (termasuk data uji coba)?")) return;
+    if (!confirm("Konfirmasi kedua: lanjutkan mengosongkan seluruh tabel rekap_nilai?")) return;
+    const { error } = await supabase.from("rekap_nilai").delete().not("id", "is", null);
+    if (error) return alert("Gagal mengosongkan ranking: " + error.message);
+    alert("Seluruh data rekap/ranking berhasil dikosongkan!");
+    await loadAll();
+  };
   const daftarMapelTersedia = Array.from(new Set([...allQuestions.map((q) => q.mapel).filter(Boolean), ...mapelTambahan]));
   const soalTersaring = allQuestions.filter((q) => (filterSoalTingkat === "SEMUA" || (q.tingkatan || "MI") === filterSoalTingkat) && (filterSoalKategori === "SEMUA" || q.kategori === filterSoalKategori) && (filterSoalMapel === "SEMUA" || q.mapel === filterSoalMapel));
   const rekapTersaring = [...rekapNilai].filter((r) => (filterRekapTingkat === "SEMUA" || (r.tingkatan || "MI") === filterRekapTingkat) && (filterRuang === "SEMUA" || r.ruang_ujian === filterRuang) && (filterKelas === "SEMUA" || (r.kelas || "Umum") === filterKelas)).sort((a, b) => Number(b.nilai) - Number(a.nilai));
@@ -819,7 +836,7 @@ await loadAll(); }} className="w-full py-2 bg-emerald-800 text-white font-bold r
                   </div>
                   <button onClick={handleDownloadExcel} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Download Ranking Excel (.xlsx)</button>
                 </div>
-                <table className="w-full text-left border-collapse"><thead><tr className="bg-stone-100 border-b"><th className="p-2">Rank</th><th className="p-2">No. Ujian</th><th className="p-2">Nama Santri</th><th className="p-2">Tingkat</th><th className="p-2">Kelas</th><th className="p-2">Ruang</th><th className="p-2">Mapel</th><th className="p-2">Total</th><th className="p-2">Status</th></tr></thead><tbody>{rekapTersaring.map((r, idx) => (<tr key={r.id} className="border-b"><td className="p-2 font-bold text-orange-700">#{idx + 1}</td><td className="p-2">{r.nis}</td><td className="p-2 font-bold">{r.nama_santri}</td><td className="p-2 font-bold">{r.tingkatan || "MI"}</td><td className="p-2">{r.kelas || "Umum"}</td><td className="p-2">{r.ruang_ujian}</td><td className="p-2">{r.mapel}</td><td className="p-2 font-extrabold text-emerald-900">{r.nilai}</td><td className="p-2 font-bold">{r.nilai >= cfg.kkm ? "LULUS" : "REMEDIAL"}</td></tr>))}</tbody></table>
+                <table className="w-full text-left border-collapse"><thead><tr className="bg-stone-100 border-b"><th className="p-2">Rank</th><th className="p-2">No. Ujian</th><th className="p-2">Nama Santri</th><th className="p-2">Tingkat</th><th className="p-2">Kelas</th><th className="p-2">Ruang</th><th className="p-2">Mapel</th><th className="p-2">Total</th><th className="p-2">Status</th><th className="p-2 text-center">Aksi</th></tr></thead><tbody>{rekapTersaring.map((r, idx) => (<tr key={r.id} className="border-b"><td className="p-2 font-bold text-orange-700">#{idx + 1}</td><td className="p-2">{r.nis}</td><td className="p-2 font-bold">{r.nama_santri}</td><td className="p-2 font-bold">{r.tingkatan || "MI"}</td><td className="p-2">{r.kelas || "Umum"}</td><td className="p-2">{r.ruang_ujian}</td><td className="p-2">{r.mapel}</td><td className="p-2 font-extrabold text-emerald-900">{r.nilai}</td><td className="p-2 font-bold">{r.nilai >= cfg.kkm ? "LULUS" : "REMEDIAL"}</td><td className="p-2 text-center"><button type="button" onClick={() => hapusRekapBaris(r)} className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded font-bold text-[11px]">Hapus</button></td></tr>))}</tbody></table>
               </div>
             )}
             {adminTab === 8 && (

@@ -8,7 +8,7 @@ import { supabase } from "@/lib/supabase";
 
 export default function CatRubathAlHikmahPro() {
   const [view, setView] = useState<"portal" | "psikotes" | "ujian" | "hasil" | "login_staff" | "admin" | "guru">("portal");
-  const [adminTab, setAdminTab] = useState<number>(1);
+const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
     sub_judul: "Sistem Ujian Berbasis Komputer & Mobile (CAT)",
@@ -216,6 +216,61 @@ export default function CatRubathAlHikmahPro() {
   const [mapelTambahan, setMapelTambahan] = useState<string[]>([]);
   const [inputMapelBaru, setInputMapelBaru] = useState("");
   const [acakSoalAktif, setAcakSoalAktif] = useState<boolean>(true);
+  const [cariMapelUpload, setCariMapelUpload] = useState("");
+  const [modeMapelLainnya, setModeMapelLainnya] = useState(false);
+  const [mapelLokal, setMapelLokal] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("cat_rubath_mapel_upload") || "[]");
+      if (Array.isArray(saved)) setMapelLokal(saved.filter((x) => typeof x === "string" && x.trim()));
+    } catch {}
+  }, []);
+
+  const daftarMapelUploadOpsi: string[] = Array.from(
+    new Set(
+      [
+        "Bahasa Indonesia",
+        "Fiqih",
+        "Nahwu",
+        "Shorof",
+        "Aqidah Akhlak",
+        "Matematika",
+        "Bahasa Arab",
+        "SKI",
+        ...(Array.isArray(mapelTambahan) ? mapelTambahan : []),
+        ...mapelLokal,
+        uploadMapel,
+      ]
+        .map((m) => String(m || "").trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => a.localeCompare(b, "id"));
+
+  const daftarMapelUploadTersaring: string[] = daftarMapelUploadOpsi.filter((m) =>
+    m.toLowerCase().includes(cariMapelUpload.trim().toLowerCase())
+  );
+
+  const simpanMapelUploadBaru = (nama: string) => {
+    const bersih = nama.trim();
+    if (!bersih) return;
+    setMapelLokal((prev) => {
+      const next = prev.some((x) => x.toLowerCase() === bersih.toLowerCase()) ? prev : [...prev, bersih];
+      try {
+        localStorage.setItem("cat_rubath_mapel_upload", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    if (typeof setMapelTambahan === "function") {
+      setMapelTambahan((prev: string[]) =>
+        prev.some((x) => x.toLowerCase() === bersih.toLowerCase()) ? prev : [...prev, bersih]
+      );
+    }
+    setUploadMapel(bersih);
+    setCariMapelUpload("");
+    setModeMapelLainnya(false);
+    setInputMapelBaru("");
+  };
+
   const [terkunciCurangMap, setTerkunciCurangMap] = useState<Record<string, { waktu: string; alasan: string }>>({});
   const [livePesertaMap, setLivePesertaMap] = useState<Record<string, {
     nomor_ujian: string;
@@ -739,7 +794,53 @@ ${label}`)) return;
                 <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg grid md:grid-cols-4 gap-2 items-end">
                   <div><label className="font-bold">Tingkat Upload</label><select value={uploadTingkat} onChange={(e) => setUploadTingkat(e.target.value)} className="w-full border p-2 rounded bg-white"><option>MI</option><option>Wustho</option><option>Ulya</option><option>Umum / PSB</option></select></div>
                   <div><label className="font-bold">Kategori Upload</label><select value={uploadKategori} onChange={(e) => setUploadKategori(e.target.value)} className="w-full border p-2 rounded bg-white"><option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option><option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option></select></div>
-                  <div><label className="font-bold">Nama Mapel</label><input value={uploadMapel} onChange={(e) => setUploadMapel(e.target.value)} className="w-full border p-2 rounded bg-white" /></div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold block">Nama Mapel</label>
+                    <input
+                      type="text"
+                      value={cariMapelUpload}
+                      onChange={(e) => setCariMapelUpload(e.target.value)}
+                      placeholder="Cari mapel..."
+                      className="w-full border p-1.5 rounded bg-white text-xs"
+                    />
+                    <select
+                      value={modeMapelLainnya ? "__LAINNYA__" : (uploadMapel || "")}
+                      onChange={(e) => {
+                        if (e.target.value === "__LAINNYA__") {
+                          setModeMapelLainnya(true);
+                          setInputMapelBaru("");
+                        } else {
+                          setModeMapelLainnya(false);
+                          setUploadMapel(e.target.value);
+                        }
+                      }}
+                      className="w-full border p-2 rounded bg-white text-xs font-semibold"
+                    >
+                      <option value="">-- Pilih Mapel --</option>
+                      {daftarMapelUploadTersaring.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                      <option value="__LAINNYA__">+ Lainnya (Input Manual)</option>
+                    </select>
+                    {modeMapelLainnya && (
+                      <div className="flex gap-1.5 pt-1">
+                        <input
+                          type="text"
+                          value={inputMapelBaru}
+                          onChange={(e) => setInputMapelBaru(e.target.value)}
+                          placeholder="Ketik mapel baru..."
+                          className="flex-1 border p-1.5 rounded bg-amber-50 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => simpanMapelUploadBaru(inputMapelBaru)}
+                          className="px-2.5 py-1.5 rounded bg-emerald-800 text-white text-xs font-bold"
+                        >
+                          Simpan
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <div className="space-y-2">
                     <div className="p-2.5 rounded border border-amber-300 bg-amber-50 text-xs text-amber-950">
                       <p className="font-bold">Target Unggah Soal Aktif (Anti-Tercampur):</p>

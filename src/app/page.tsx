@@ -41,6 +41,11 @@ export default function CatRubathAlHikmahPro() {
   const [sisaDetik, setSisaDetik] = useState(3600);
   const [pelanggaranCheat, setPelanggaranCheat] = useState(0);
 
+  const latestExamRef = useRef({ examQuestions, answers, raguList, currentIdx, sisaDetik, sesiUjianPeserta, pesertaAktif });
+  useEffect(() => {
+    latestExamRef.current = { examQuestions, answers, raguList, currentIdx, sisaDetik, sesiUjianPeserta, pesertaAktif };
+  }, [examQuestions, answers, raguList, currentIdx, sisaDetik, sesiUjianPeserta, pesertaAktif]);
+
   useEffect(() => {
     if (view !== "ujian") {
       setPelanggaranCheat(0);
@@ -103,10 +108,10 @@ export default function CatRubathAlHikmahPro() {
         if (videoCamRef.current && canvasCamRef.current && videoCamRef.current.readyState >= 2) {
           const ctx = canvasCamRef.current.getContext("2d");
           if (ctx) {
-            canvasCamRef.current.width = 160;
-            canvasCamRef.current.height = 120;
+            canvasCamRef.current.width = 128;
+            canvasCamRef.current.height = 96;
             ctx.drawImage(videoCamRef.current, 0, 0, 160, 120);
-            fotoCam = canvasCamRef.current.toDataURL("image/jpeg", 0.45);
+            fotoCam = canvasCamRef.current.toDataURL("image/jpeg", 0.32);
           }
         }
       } catch {}
@@ -140,7 +145,7 @@ export default function CatRubathAlHikmahPro() {
     };
 
     kirimTelemetri("UJIAN");
-    const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 4000);
+    const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 6000);
 
     let sudahTerkunci = false;
     const tangkapCurang = () => {
@@ -255,10 +260,16 @@ export default function CatRubathAlHikmahPro() {
     });
     ch.on("broadcast", { event: "telemetri" }, ({ payload }) => {
       if (!payload || !payload.nomor_ujian) return;
-      setLivePesertaMap((prev) => ({
-        ...prev,
-        [payload.nomor_ujian]: payload,
-      }));
+      setLivePesertaMap((prev) => {
+        const lama = prev[payload.nomor_ujian];
+        return {
+          ...prev,
+          [payload.nomor_ujian]: {
+            ...payload,
+            fotoCam: payload.fotoCam || lama?.fotoCam || "",
+          },
+        };
+      });
     });
     ch.on("broadcast", { event: "pelanggaran" }, ({ payload }) => {
       if (!payload || !payload.nomor_ujian) return;
@@ -316,6 +327,26 @@ export default function CatRubathAlHikmahPro() {
     return () => clearInterval(t);
   }, [view]);
 
+  const acakSoalPeserta = (list: any[], seedStr: string) => {
+    const arr = [...list];
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const rand = () => {
+      h += 0x6d2b79f5;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  };
+
   const formatSoalRapi = (teks: string) => teks.replace(/^KUNCI(\s+JAWABAN)?\s*[:=-].*$/gim, "").replace(/([^\n])\s*([a-e]\.\s+[A-Z0-9])/g, "$1\n   $2").trim();
   const handleLoginPeserta = async () => {
     if (!noUjian || !pinPeserta || !pinRuangInput) return alert("Lengkapi Nomor Ujian, PIN Peserta, dan PIN Ruang!");
@@ -339,7 +370,7 @@ export default function CatRubathAlHikmahPro() {
     if (soalAktif.length === 0) return alert(`Belum ada soal aktif untuk ${tingkatSantri} - ${sesiTingkat.mapel_aktif}.`);
     if (sesiTingkat.acak_soal) soalAktif = [...soalAktif].sort(() => Math.random() - 0.5);
 
-    setPesertaAktif(peserta); setSesiUjianPeserta(sesiTingkat); setExamQuestions(soalAktif);
+    setPesertaAktif(peserta); setSesiUjianPeserta(sesiTingkat); setExamQuestions(acakSoalPeserta(soalAktif, `${pesertaAktif?.nomor_ujian || peserta?.nomor_ujian || ''}-${sesiTingkat?.mapel_aktif || sesiUjianPeserta?.mapel_aktif || ''}`));
     setAnswers({}); setRaguList({}); setCurrentIdx(0); setSisaDetik(sesiTingkat.durasi_menit * 60); setView("ujian");
   };
 

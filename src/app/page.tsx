@@ -135,6 +135,148 @@ export default function CatRubathAlHikmahPro() {
     };
   };
 
+    const parseDocxSoalTerkunci = (rawText: string) => {
+    const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const lines = normalized.split("\n").map((l) => l.trim()).filter(Boolean);
+
+    const kunciPgMap = new Map<number, string>();
+    const kunciEsaiMap = new Map<number, { kataKunci: string[]; bobot: number }>();
+
+    // 1. Baca kunci PG (mendukung kontrak baru PG_KUNCI: dan format lama KUNCI_PG:)
+    for (const line of lines) {
+      const mPg = line.match(/^(?:PG_KUNCI|KUNCI_PG)\s*:\s*(.+)$/i);
+      if (mPg) {
+        const pairs = mPg[1].split(/[|,]/);
+        for (const p of pairs) {
+          const mPair = p.trim().match(/^(\d+)\s*[:=]\s*([A-Da-d])$/);
+          if (mPair) {
+            kunciPgMap.set(Number(mPair[1]), mPair[2].toUpperCase());
+          }
+        }
+      }
+
+      // Kontrak baru: ESAI_1: kata_kunci=a; b | bobot=20
+      const mEsaiBaru = line.match(/^ESAI_(\d+)\s*:\s*(.+)$/i);
+      if (mEsaiBaru) {
+        const no = Number(mEsaiBaru[1]);
+        const rawSpec = mEsaiBaru[2];
+        const bobotMatch = rawSpec.match(/bobot\s*=\s*(\d+(?:\.\d+)?)/i);
+        const bobot = bobotMatch ? Number(bobotMatch[1]) : 20;
+        const kwMatch = rawSpec.match(/(?:kata_kunci|poin_kunci)\s*=\s*([^|]+)/i);
+        const kataKunci = kwMatch
+          ? kwMatch[1].split(/[;|]/).map((s) => s.trim()).filter(Boolean)
+          : [];
+        kunciEsaiMap.set(no, { kataKunci, bobot });
+      }
+
+      // Format lama: 1 | poin_kunci: a; b | bobot: 20
+      const mEsaiLama = line.match(/^(\d+)\s*\|\s*poin_kunci\s*:\s*([^|]+)(?:\|\s*bobot\s*:\s*(\d+(?:\.\d+)?))?/i);
+      if (mEsaiLama) {
+        const no = Number(mEsaiLama[1]);
+        const kataKunci = mEsaiLama[2].split(/[;|]/).map((s) => s.trim()).filter(Boolean);
+        const bobot = mEsaiLama[3] ? Number(mEsaiLama[3]) : 20;
+        kunciEsaiMap.set(no, { kataKunci, bobot });
+      }
+    }
+
+    // 2. Ekstrak blok PG & Esai
+    let mode: "NONE" | "PG" | "ESAI" | "KUNCI" = "NONE";
+    const pgItems: Array<{ nomor: number; pertanyaan: string; opsi: Record<string, string>; kunci: string }> = [];
+    const esaiItems: Array<{ nomor: number; pertanyaan: string; kataKunci: string[]; bobot: number }> = [];
+    let currentPg: { nomor: number; pertanyaan: string; opsi: Record<string, string>; kunci: string } | null = null;
+    let currentEsai: { nomor: number; pertanyaan: string; kataKunci: string[]; bobot: number } | null = null;
+
+    const flush = () => {
+      if (currentPg) {
+        pgItems.push(currentPg);
+        currentPg = null;
+      }
+      if (currentEsai) {
+        esaiItems.push(currentEsai);
+        currentEsai = null;
+      }
+    };
+
+    for (const line of lines) {
+      if (/^\[BAGIAN_PG\]$/i.test(line) || /^(?:A\.\s*)?SOAL PILIHAN GANDA$/i.test(line)) {
+        flush();
+        mode = "PG";
+        continue;
+      }
+      if (/^\[BAGIAN_ESAI\]$/i.test(line) || /^(?:B\.\s*)?SOAL ESAI$/i.test(line)) {
+        flush();
+        mode = "ESAI";
+        continue;
+      }
+      if (/^\[KUNCI_DATA\]$/i.test(line) || /^KUNCI JAWABAN/i.test(line) || /^(?:PG_KUNCI|KUNCI_PG|ESAI_\d+)/i.test(line)) {
+        flush();
+        mode = "KUNCI";
+        continue;
+      }
+
+      if (mode === "PG") {
+        const mSoal = line.match(/^(\d+)\.\s+(.+)$/);
+        const mOpsi = line.match(/^([A-Da-d])[.)]\s+(.+)$/);
+        if (mSoal) {
+          if (currentPg) pgItems.push(currentPg);
+          const nomor = Number(mSoal[1]);
+          currentPg = {
+            nomor,
+            pertanyaan: mSoal[2].trim(),
+            opsi: {},
+            kunci: kunciPgMap.get(nomor) || "",
+          };
+        } else if (mOpsi && currentPg) {
+          currentPg.opsi[mOpsi[1].toUpperCase()] = mOpsi[2].trim();
+        } else if (currentPg) {
+          currentPg.pertanyaan += " " + line;
+        }
+      } else if (mode === "ESAI") {
+        const mEsai = line.match(/^(\d+)\.\s+(.+)$/);
+        if (mEsai) {
+          if (currentEsai) esaiItems.push(currentEsai);
+          const nomor = Number(mEsai[1]);
+          const meta = kunciEsaiMap.get(nomor);
+          currentEsai = {
+            nomor,
+            pertanyaan: mEsai[2].trim(),
+            kataKunci: meta?.kataKunci || [],
+            bobot: meta?.bobot || 20,
+          };
+        } else if (currentEsai) {
+          currentEsai.pertanyaan += " " + line;
+        }
+      }
+    }
+    flush();
+
+    // Sinkronisasi ulang kunci ke seluruh item sebelum validasi
+    for (const item of pgItems) {
+      if (!item.kunci && kunciPgMap.has(item.nomor)) {
+        item.kunci = kunciPgMap.get(item.nomor) || "";
+      }
+    }
+    for (const item of esaiItems) {
+      const meta = kunciEsaiMap.get(item.nomor);
+      if (meta) {
+        if (item.kataKunci.length === 0 && meta.kataKunci.length > 0) item.kataKunci = meta.kataKunci;
+        item.bobot = meta.bobot;
+      }
+    }
+
+    const pgInvalid = pgItems.filter((x) => !["A", "B", "C", "D"].includes(x.kunci));
+    const esaiInvalid = esaiItems.filter((x) => x.kataKunci.length === 0);
+
+    return {
+      pgItems,
+      esaiItems,
+      totalSoal: pgItems.length + esaiItems.length,
+      pgInvalid,
+      esaiInvalid,
+      valid: pgItems.length > 0 && pgInvalid.length === 0 && esaiInvalid.length === 0,
+    };
+  };
+
   const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",

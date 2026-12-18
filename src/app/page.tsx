@@ -21,6 +21,59 @@ export default function CatRubathAlHikmahPro() {
     }
   };
 
+    type RubrikEsai = {
+    poinKunci: string[];
+    bobot: number;
+    catatanGuru?: string;
+  };
+
+  const parseKunciAkhirDokumen = (teks: string) => {
+    const kunciPG: Record<number, string> = {};
+    const rubrikEsai: Record<number, RubrikEsai> = {};
+
+    const pgMatch = teks.match(/KUNCI_PG\s*:\s*([^\n]+)/i);
+    if (pgMatch) {
+      pgMatch[1].split(",").forEach((item) => {
+        const m = item.trim().match(/^(\d+)\s*[=:.-]\s*([A-Ea-e])$/);
+        if (m) kunciPG[Number(m[1])] = m[2].toUpperCase();
+      });
+    }
+
+    const esaiIdx = teks.search(/KUNCI_ESAI\s*:/i);
+    if (esaiIdx !== -1) {
+      const blokEsai = teks.slice(esaiIdx).split("\n").slice(1);
+      for (const baris of blokEsai) {
+        const clean = baris.trim();
+        if (!clean || /^[A-Z0-9_]+\s*:/i.test(clean)) break;
+        const parts = clean.split("|").map((p) => p.trim());
+        const nomor = Number((parts[0] || "").replace(/[^0-9]/g, ""));
+        if (!nomor) continue;
+        const poinPart = parts.find((p) => /^poin_kunci\s*:/i.test(p)) || "";
+        const bobotPart = parts.find((p) => /^bobot\s*:/i.test(p)) || "";
+        const poinKunci = poinPart
+          .replace(/^poin_kunci\s*:\s*/i, "")
+          .split(";")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+        const bobot = Number((bobotPart.match(/\d+/) || ["10"])[0]) || 10;
+        rubrikEsai[nomor] = { poinKunci, bobot };
+      }
+    }
+
+    return { kunciPG, rubrikEsai };
+  };
+
+  const hitungSkorDraftEsai = (jawabanSantri: string, rubrik: RubrikEsai) => {
+    const jawab = (jawabanSantri || "").toLowerCase();
+    if (!rubrik.poinKunci.length) {
+      return { skorDraft: 0, rasio: 0, status: "Menunggu Validasi Guru" as const };
+    }
+    const cocok = rubrik.poinKunci.filter((k) => jawab.includes(k)).length;
+    const rasio = cocok / rubrik.poinKunci.length;
+    const skorDraft = Math.round(rasio * rubrik.bobot * 10) / 10;
+    return { skorDraft, rasio, status: "Menunggu Validasi Guru" as const };
+  };
+
   const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
@@ -751,7 +804,10 @@ ${label}`)) return;
         {view === "guru" && guruAktif && (
           <div className="bg-white p-6 rounded-xl shadow border space-y-4">
             <div className="flex justify-between items-center border-b pb-3"><h2 className="font-bold">Guru: {guruAktif.nama_guru} ({guruAktif.mapel_diampu})</h2><button onClick={() => setView("portal")} className="px-3 py-1 bg-stone-200 rounded text-xs font-bold">Logout</button></div>
-            <div className="flex flex-wrap gap-2">
+            <div className="text-[11px] text-stone-700 bg-white/90 border border-amber-200 rounded p-2 mb-1.5">
+                      <b>Format .docx (Kunci di Akhir):</b> Soal 1..N lalu blok <code>KUNCI_PG: 1=A, 2=C</code> &amp; <code>KUNCI_ESAI: 6 | poin_kunci: inti 1; inti 2 | bobot: 20</code>.
+                    </div>
+                    <div className="flex flex-wrap gap-2">
               <select value={uploadTingkat} onChange={(e) => setUploadTingkat(e.target.value)} className="border p-2 rounded text-sm font-bold"><option>MI</option><option>Wustho</option><option>Ulya</option><option>Umum / PSB</option></select>
               <select value={uploadKategori} onChange={(e) => setUploadKategori(e.target.value)} className="border p-2 rounded text-sm"><option>Ujian Formal Pondok Pesantren</option><option>Ujian Diniyyah</option><option>Tes Minat dan Bakat (PSB)</option><option>Asesmen Psikologi & Kepribadian Santri</option></select>
               <input type="file" accept=".docx" disabled={loading} onChange={(e) => handleUploadWord(e, uploadTingkat, uploadKategori, guruAktif.mapel_diampu, guruAktif.nama_guru)} className="text-xs" />

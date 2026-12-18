@@ -8,7 +8,20 @@ import { supabase } from "@/lib/supabase";
 
 export default function CatRubathAlHikmahPro() {
   const [view, setView] = useState<"portal" | "psikotes" | "ujian" | "hasil" | "login_staff" | "admin" | "guru">("portal");
-const [adminTab, setAdminTab] = useState<number>(1);
+  const buatKunciPaketSoal = (tingkat: string, mapel: string, kategori?: string) =>
+    [tingkat || "Ulya", kategori || "Ujian Formal Pondok Pesantren", mapel || ""]
+      .map((s) => String(s).trim())
+      .join(" :: ");
+
+  const terapkanPresetRuang = (ruang: string) => {
+    setRuangAktifUpload(ruang);
+    const info = pinRuangUjian[ruang];
+    if (info && typeof setUploadTingkat === "function") {
+      setUploadTingkat("Ulya");
+    }
+  };
+
+  const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
     sub_judul: "Sistem Ujian Berbasis Komputer & Mobile (CAT)",
@@ -216,6 +229,13 @@ const [adminTab, setAdminTab] = useState<number>(1);
   const [mapelTambahan, setMapelTambahan] = useState<string[]>([]);
   const [inputMapelBaru, setInputMapelBaru] = useState("");
   const [acakSoalAktif, setAcakSoalAktif] = useState<boolean>(true);
+  const [pinRuangUjian, setPinRuangUjian] = useState<Record<string, { kelas: string; pin: string; aktif: boolean }>>({
+    "Ruang 01": { kelas: "Kelas 1 Ulya", pin: "ULYA01", aktif: true },
+    "Ruang 02": { kelas: "Kelas 2 Ulya", pin: "ULYA02", aktif: true },
+    "Ruang 03": { kelas: "Kelas 3 Ulya", pin: "ULYA03", aktif: true },
+  });
+  const [ruangAktifUpload, setRuangAktifUpload] = useState<string>("Ruang 01");
+  const [mapelSesiTerkunci, setMapelSesiTerkunci] = useState<string>("Bahasa Indonesia");
   useEffect(() => {
     try {
       const saved = localStorage.getItem("cat_rubath_acak_soal");
@@ -800,6 +820,49 @@ ${label}`)) return;
               </div>
             )}
             {adminTab === 3 && (
+              <div className="mb-3 p-3 rounded-lg border border-emerald-200 bg-emerald-50/70 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-950">PIN Ruang Ujian (3 Ruang Paralel) & 1 Mapel Terkunci</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(pinRuangUjian).map(([ruang, cfg]) => (
+                      <button
+                        key={ruang}
+                        type="button"
+                        onClick={() => terapkanPresetRuang(ruang)}
+                        className={`px-2.5 py-1 rounded font-bold border ${
+                          ruangAktifUpload === ruang
+                            ? "bg-emerald-800 text-white border-emerald-900"
+                            : "bg-white text-stone-800 border-stone-300"
+                        }`}
+                      >
+                        {ruang} ({cfg.kelas}) • PIN: {cfg.pin}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-3 gap-2">
+                  {Object.entries(pinRuangUjian).map(([ruang, cfg]) => (
+                    <div key={ruang} className="bg-white border rounded p-2 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold">{ruang} — {cfg.kelas}</div>
+                        <div className="text-[11px] text-stone-500">Kunci: {buatKunciPaketSoal("Ulya", mapelSesiTerkunci)}</div>
+                      </div>
+                      <input
+                        type="text"
+                        value={cfg.pin}
+                        onChange={(e) =>
+                          setPinRuangUjian((prev) => ({
+                            ...prev,
+                            [ruang]: { ...prev[ruang], pin: e.target.value.toUpperCase() },
+                          }))
+                        }
+                        className="w-24 border rounded px-2 py-1 font-mono font-bold text-center"
+                        aria-label={`PIN ${ruang}`}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
               <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
                 <div className="p-3 bg-stone-50 border rounded-lg grid md:grid-cols-3 gap-2">
                   <div><label className="font-bold">Filter Tingkatan</label><select value={filterSoalTingkat} onChange={(e) => setFilterSoalTingkat(e.target.value)} className="w-full border p-2 rounded bg-white"><option value="SEMUA">Semua Tingkatan</option><option>MI</option><option>Wustho</option><option>Ulya</option><option>Umum / PSB</option></select></div>

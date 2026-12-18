@@ -153,7 +153,7 @@ const [adminTab, setAdminTab] = useState<number>(1);
     };
 
     kirimTelemetri("UJIAN");
-    const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 10000);
+    const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 12000);
 
     let sudahTerkunci = false;
     const tangkapCurang = () => {

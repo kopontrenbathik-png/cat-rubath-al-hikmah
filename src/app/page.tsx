@@ -876,6 +876,7 @@ ${label}`)) return;
               </div>
             )}
             {adminTab === 3 && (
+              <>
               <div className="mb-3 p-3 rounded-lg border border-emerald-200 bg-emerald-50/70 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-emerald-950">PIN Ruang Ujian (3 Ruang Paralel) & 1 Mapel Terkunci</span>
@@ -1003,6 +1004,7 @@ ${label}`)) return;
                 </div>
                 <div className="max-h-72 overflow-y-auto border rounded divide-y">{soalTersaring.map((q) => (<div key={q.id} className="p-2 flex justify-between"><label className="flex gap-2"><input type="checkbox" checked={q.is_selected !== false} onChange={async (e) => { await supabase.from("soal_ujian").update({ is_selected: e.target.checked }).eq("id", q.id); loadAll(); }} /><span><b>[{q.tingkatan || "MI"} • {q.mapel}]</b> {formatSoalRapi(q.pertanyaan).slice(0, 85)}</span></label><button onClick={async () => { await supabase.from("soal_ujian").delete().eq("id", q.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>
               </div>
+              </>
             )}
             {adminTab === 4 && (
               <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">

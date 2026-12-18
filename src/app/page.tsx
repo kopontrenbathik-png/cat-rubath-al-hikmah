@@ -216,6 +216,21 @@ const [adminTab, setAdminTab] = useState<number>(1);
   const [mapelTambahan, setMapelTambahan] = useState<string[]>([]);
   const [inputMapelBaru, setInputMapelBaru] = useState("");
   const [acakSoalAktif, setAcakSoalAktif] = useState<boolean>(true);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("cat_rubath_acak_soal");
+      if (saved === "true" || saved === "false") {
+        setAcakSoalAktif(saved === "true");
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("cat_rubath_acak_soal", String(acakSoalAktif));
+    } catch {}
+  }, [acakSoalAktif]);
+
   const [cariMapelUpload, setCariMapelUpload] = useState("");
   const [modeMapelLainnya, setModeMapelLainnya] = useState(false);
   const [mapelLokal, setMapelLokal] = useState<string[]>([]);
@@ -848,6 +863,23 @@ ${label}`)) return;
                       {!uploadMapel?.trim() && <p className="text-red-700 font-bold mt-1">Peringatan: Isi nama Mapel tujuan terlebih dahulu sebelum memilih file .docx!</p>}
                     </div>
                     <input type="file" accept=".docx" onClick={(e) => { if (!uploadMapel?.trim()) { e.preventDefault(); alert("Isi nama Mapel tujuan terlebih dahulu agar soal tidak salah masuk!"); } }} onChange={(e) => { const ok = window.confirm(`Konfirmasi Unggah Soal:\n• Tingkatan: ${uploadTingkat || "-"}\n• Paket/Kategori: ${uploadKategori || "-"}\n• Mapel: ${uploadMapel || "-"}\nPastikan file .docx sesuai dengan target di atas agar soal tidak tercampur.`); if (!ok) { e.target.value = ""; return; } handleUploadWord(e, uploadTingkat, uploadKategori, uploadMapel, operatorAktif?.nama_operator || "Admin"); }} />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-stone-50 border rounded-lg px-3 py-2 mb-2 text-xs">
+                  <span>Menampilkan <b>{soalTersaring.length}</b> soal sesuai filter aktif</span>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={async () => {
+                      for (const q of soalTersaring) {
+                        await supabase.from("soal_ujian").update({ is_selected: true }).eq("id", q.id);
+                      }
+                      loadAll();
+                    }} className="px-2.5 py-1 bg-emerald-800 text-white rounded font-bold">Pilih Semua Hasil Filter</button>
+                    <button type="button" onClick={async () => {
+                      for (const q of soalTersaring) {
+                        await supabase.from("soal_ujian").update({ is_selected: false }).eq("id", q.id);
+                      }
+                      loadAll();
+                    }} className="px-2.5 py-1 bg-stone-300 text-stone-900 rounded font-bold">Lepas Semua</button>
                   </div>
                 </div>
                 <div className="max-h-72 overflow-y-auto border rounded divide-y">{soalTersaring.map((q) => (<div key={q.id} className="p-2 flex justify-between"><label className="flex gap-2"><input type="checkbox" checked={q.is_selected !== false} onChange={async (e) => { await supabase.from("soal_ujian").update({ is_selected: e.target.checked }).eq("id", q.id); loadAll(); }} /><span><b>[{q.tingkatan || "MI"} • {q.mapel}]</b> {formatSoalRapi(q.pertanyaan).slice(0, 85)}</span></label><button onClick={async () => { await supabase.from("soal_ujian").delete().eq("id", q.id); loadAll(); }} className="text-red-600 font-bold">Hapus</button></div>))}</div>

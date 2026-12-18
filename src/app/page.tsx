@@ -74,6 +74,30 @@ export default function CatRubathAlHikmahPro() {
     return { skorDraft, rasio, status: "Menunggu Validasi Guru" as const };
   };
 
+    const buatKunciKelasMapel = (tingkat: string, kategori: string, kelas: string, mapel: string) =>
+    [tingkat || "Ulya", kategori || "Ujian Formal Pondok Pesantren", kelas || "Umum", mapel || ""]
+      .map((s) => String(s).trim())
+      .join("::");
+
+  const ambilKkmTerintegrasi = (tingkat: string, kategori: string, kelas: string, mapel: string) => {
+    const exact = buatKunciKelasMapel(tingkat, kategori, kelas, mapel);
+    if (typeof kkmPerKelasMapel[exact] === "number") return kkmPerKelasMapel[exact];
+    const wildcardKelas = buatKunciKelasMapel(tingkat, kategori, "*", mapel);
+    if (typeof kkmPerKelasMapel[wildcardKelas] === "number") return kkmPerKelasMapel[wildcardKelas];
+    return 70;
+  };
+
+  const terapkanSesiMapelTerpadu = (mapelBaru: string, tingkatBaru = tingkatSesiTerkunci) => {
+    const bersih = (mapelBaru || "").trim();
+    if (!bersih) return;
+    setMapelSesiTerkunci(bersih);
+    setTingkatSesiTerkunci(tingkatBaru);
+    if (typeof setUploadMapel === "function") setUploadMapel(bersih);
+    if (typeof setUploadTingkat === "function") setUploadTingkat(tingkatBaru);
+    if (typeof setFilterSoalMapel === "function") setFilterSoalMapel(bersih);
+    if (typeof setFilterSoalTingkat === "function") setFilterSoalTingkat(tingkatBaru);
+  };
+
   const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
@@ -289,6 +313,13 @@ export default function CatRubathAlHikmahPro() {
   });
   const [ruangAktifUpload, setRuangAktifUpload] = useState<string>("Ruang 01");
   const [mapelSesiTerkunci, setMapelSesiTerkunci] = useState<string>("Bahasa Indonesia");
+  const [tingkatSesiTerkunci, setTingkatSesiTerkunci] = useState<string>("Ulya");
+  const [kategoriSesiTerkunci, setKategoriSesiTerkunci] = useState<string>("Ujian Formal Pondok Pesantren");
+  const [kkmPerKelasMapel, setKkmPerKelasMapel] = useState<Record<string, number>>({
+    "Ulya::Ujian Formal Pondok Pesantren::Kelas 1 Ulya::Bahasa Indonesia": 72,
+    "Ulya::Ujian Formal Pondok Pesantren::Kelas 2 Ulya::Bahasa Indonesia": 75,
+    "Ulya::Ujian Formal Pondok Pesantren::Kelas 3 Ulya::Bahasa Indonesia": 78,
+  });
   useEffect(() => {
     try {
       const saved = localStorage.getItem("cat_rubath_acak_soal");
@@ -1007,6 +1038,90 @@ ${label}`)) return;
               </>
             )}
             {adminTab === 4 && (
+              <>
+              <div className="mb-4 p-4 rounded-xl border-2 border-emerald-700 bg-emerald-50/60 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-emerald-950">Panel Terpadu Sesi Serentak (1 Mapel → 3 Ruang &amp; KKM)</div>
+                    <div className="text-stone-600">Pilih 1 mapel &amp; tingkatan; sistem mengaitkan paket soal per kelas, PIN ruang, dan KKM otomatis.</div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <select
+                      value={tingkatSesiTerkunci}
+                      onChange={(e) => terapkanSesiMapelTerpadu(mapelSesiTerkunci, e.target.value)}
+                      className="border rounded px-2.5 py-1.5 bg-white font-semibold"
+                    >
+                      <option value="Ulya">Ulya</option>
+                      <option value="Wustho">Wustho</option>
+                      <option value="MI">MI</option>
+                    </select>
+                    <select
+                      value={mapelSesiTerkunci}
+                      onChange={(e) => terapkanSesiMapelTerpadu(e.target.value, tingkatSesiTerkunci)}
+                      className="border rounded px-2.5 py-1.5 bg-white font-bold"
+                    >
+                      {(typeof daftarMapelUploadOpsi !== "undefined" ? daftarMapelUploadOpsi : ["Bahasa Indonesia", "Fiqih", "Nahwu", "Matematika"]).map((m: string) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid md:grid-cols-3 gap-3">
+                  {Object.entries(pinRuangUjian).map(([ruang, cfg]) => {
+                    const kunci = buatKunciKelasMapel(tingkatSesiTerkunci, kategoriSesiTerkunci, cfg.kelas, mapelSesiTerkunci);
+                    const kkmAktif = ambilKkmTerintegrasi(tingkatSesiTerkunci, kategoriSesiTerkunci, cfg.kelas, mapelSesiTerkunci);
+                    const jumlahSoalKelas = Array.isArray(soalTersaring)
+                      ? soalTersaring.filter((q: any) =>
+                          String(q?.mapel || "").toLowerCase() === mapelSesiTerkunci.toLowerCase() &&
+                          (!q?.kelas || String(q?.kelas).toLowerCase().includes(cfg.kelas.toLowerCase()))
+                        ).length
+                      : 0;
+
+                    return (
+                      <div key={ruang} className="bg-white border rounded-lg p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-emerald-950">{ruang} • {cfg.kelas}</span>
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${jumlahSoalKelas > 0 ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"}`}>
+                            {jumlahSoalKelas} soal
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-stone-500 break-all">Paket: {kunci}</div>
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <label className="space-y-1">
+                            <span className="text-[11px] font-semibold text-stone-600">PIN Ruang</span>
+                            <input
+                              type="text"
+                              value={cfg.pin}
+                              onChange={(e) =>
+                                setPinRuangUjian((prev) => ({
+                                  ...prev,
+                                  [ruang]: { ...prev[ruang], pin: e.target.value.toUpperCase() },
+                                }))
+                              }
+                              className="w-full border rounded px-2 py-1 font-mono font-bold text-center"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11px] font-semibold text-stone-600">KKM Kelas</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={kkmAktif}
+                              onChange={(e) => {
+                                const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                setKkmPerKelasMapel((prev) => ({ ...prev, [kunci]: val }));
+                              }}
+                              className="w-full border rounded px-2 py-1 font-bold text-center"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 p-3 rounded-lg">
                   <label className="flex items-center gap-2 text-xs font-bold text-emerald-950 cursor-pointer">

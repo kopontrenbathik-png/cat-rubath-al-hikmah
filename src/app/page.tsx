@@ -54,12 +54,20 @@ export default function CatRubathAlHikmahPro() {
         streamCamRef.current.getTracks().forEach((tr: any) => tr.stop());
         streamCamRef.current = null;
       }
+      camInitRef.current = false;
       return;
     }
 
     let aktif = true;
     setCamError("");
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    if (camInitRef.current && streamCamRef.current) {
+      if (videoCamRef.current && videoCamRef.current.srcObject !== streamCamRef.current) {
+        videoCamRef.current.srcObject = streamCamRef.current;
+        videoCamRef.current.play().catch(() => {});
+      }
+      setCamAktif(true);
+    } else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      camInitRef.current = true;
       navigator.mediaDevices
         .getUserMedia({ video: { facingMode: "user", width: 240, height: 180 }, audio: false })
         .then((stream) => {
@@ -145,7 +153,7 @@ export default function CatRubathAlHikmahPro() {
     };
 
     kirimTelemetri("UJIAN");
-    const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 6000);
+    const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 10000);
 
     let sudahTerkunci = false;
     const tangkapCurang = () => {
@@ -233,6 +241,7 @@ export default function CatRubathAlHikmahPro() {
   const videoCamRef = useRef<HTMLVideoElement | null>(null);
   const canvasCamRef = useRef<HTMLCanvasElement | null>(null);
   const streamCamRef = useRef<MediaStream | null>(null);
+  const camInitRef = useRef<boolean>(false);
   const pantauChannelRef = useRef<any>(null);
 
   const loadAll = async () => {

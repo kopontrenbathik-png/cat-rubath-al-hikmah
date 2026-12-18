@@ -15,46 +15,7 @@ export default function CatRubathAlHikmahPro() {
     } catch {}
   }, []);
 
-  const daftarMapelOpsi = Array.from(
-    new Set(
-      [
-        "Bahasa Indonesia",
-        "Fiqih",
-        "Nahwu",
-        "Shorof",
-        "Aqidah Akhlak",
-        "Matematika",
-        ...(Array.isArray(mapelTambahan) ? mapelTambahan : []),
-        ...mapelKustom,
-        ...(Array.isArray(soalList) ? soalList.map((s: any) => s?.mapel) : []),
-      ]
-        .map((m) => String(m || "").trim())
-        .filter(Boolean)
-    )
-  ).sort((a, b) => a.localeCompare(b, "id"));
-
-  const daftarMapelTersaring = daftarMapelOpsi.filter((m) =>
-    m.toLowerCase().includes(cariMapelUpload.trim().toLowerCase())
-  );
-
-  const simpanMapelBaruKeDropdown = (namaBaru: string) => {
-    const bersih = namaBaru.trim();
-    if (!bersih) return;
-    setMapelKustom((prev) => {
-      const exists = prev.some((x) => x.toLowerCase() === bersih.toLowerCase());
-      const next = exists ? prev : [...prev, bersih];
-      try {
-        localStorage.setItem("cat_rubath_mapel_custom", JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-    if (typeof setMapelUpload === "function") setMapelUpload(bersih);
-    if (typeof setTargetMapel === "function") setTargetMapel(bersih);
-    setCariMapelUpload("");
-    setModeMapelLainnya(false);
-    setInputMapelBaru("");
-  };
-
+  
   const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
@@ -806,13 +767,13 @@ ${label}`)) return;
                           setInputMapelBaru("");
                         } else {
                           setModeMapelLainnya(false);
-                          setMapelUpload(e.target.value);
+                          setFilterSoalMapel(e.target.value);
                         }
                       }}
                       className="border p-1.5 rounded text-xs w-full bg-white font-semibold"
                     >
                       <option value="">-- Pilih Mapel --</option>
-                      {daftarMapelTersaring.map((m) => (
+                      {daftarMapelTersaring.map((m: string) => (
                         <option key={m} value={m}>{m}</option>
                       ))}
                       <option value="__LAINNYA__">+ Lainnya (Input Manual)</option>
@@ -830,8 +791,8 @@ ${label}`)) return;
                           type="button"
                           onClick={() => {
                             if (!inputMapelBaru.trim()) return;
-                            setMapelUpload(inputMapelBaru.trim());
-                            simpanMapelBaruKeDropdown(inputMapelBaru);
+                            setFilterSoalMapel(inputMapelBaru.trim());
+                            (() => { const _b = (inputMapelBaru || '').trim(); if (!_b) return; setFilterSoalMapel(_b); setModeMapelLainnya(false); setInputMapelBaru(''); })()inputMapelBaru);
                           }}
                           className="px-2.5 py-1.5 bg-emerald-800 text-white rounded text-xs font-bold"
                         >

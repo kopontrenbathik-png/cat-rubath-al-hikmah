@@ -95,6 +95,46 @@ export default function CatRubathAlHikmahPro() {
     "Ulya::Ujian Formal Pondok Pesantren::Kelas 2 Ulya::Bahasa Indonesia": 75,
     "Ulya::Ujian Formal Pondok Pesantren::Kelas 3 Ulya::Bahasa Indonesia": 78,
   });
+    const validasiBobotCat = (bobotPg: number, bobotEsai: number) => {
+    const pg = Number(bobotPg) || 0;
+    const esai = Number(bobotEsai) || 0;
+    const total = pg + esai;
+    return {
+      valid: total === 100,
+      total,
+      pesan: total === 100 ? "Bobot valid (100%)" : `Total bobot ${total}% (harus 100%)`,
+    };
+  };
+
+  const hitungNilaiAkhirCat = (params: {
+    skorPg: number;
+    skorEsai: number;
+    bobotPg: number;
+    bobotEsai: number;
+    kkm: number;
+    esaiSudahDivalidasi: boolean;
+  }) => {
+    const pg = Number(params.skorPg) || 0;
+    const esai = Number(params.skorEsai) || 0;
+    const bPg = Number(params.bobotPg) || 70;
+    const bEsai = Number(params.bobotEsai) || 30;
+    const totalBobot = bPg + bEsai || 100;
+    const nilaiAkhir = Math.round(((pg * bPg + esai * bEsai) / totalBobot) * 100) / 100;
+
+    if (!params.esaiSudahDivalidasi) {
+      return {
+        nilaiAkhir,
+        status: "Draft / Menunggu Validasi Guru" as const,
+        tuntas: null as boolean | null,
+      };
+    }
+    return {
+      nilaiAkhir,
+      status: nilaiAkhir >= params.kkm ? ("Tuntas" as const) : ("Remedial" as const),
+      tuntas: nilaiAkhir >= params.kkm,
+    };
+  };
+
   const [adminTab, setAdminTab] = useState<number>(1);
   const [cfg, setCfg] = useState<any>({
     nama_pondok: "PONDOK PESANTREN RUBATH AL HIKMAH",
@@ -890,9 +930,48 @@ ${label}`)) return;
               </div>
             )}
             {adminTab === 2 && (
-              <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
+              <div>
+              <div className="mb-4 p-3.5 rounded-xl border border-emerald-300 bg-emerald-50/70 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-emerald-950">
+                    Ringkasan KKM Terpisah per Kelas (Prioritas E-Rapor)
+                  </div>
+                  <div className="text-stone-600">
+                    Mapel aktif: <b>{mapelSesiTerkunci}</b> • Tingkatan: <b>{tingkatSesiTerkunci}</b>
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-3 gap-2">
+                  {Object.entries(pinRuangUjian).map(([ruang, ruangCfg]) => {
+                    const kunci = buatKunciKelasMapel(
+                      tingkatSesiTerkunci,
+                      kategoriSesiTerkunci,
+                      ruangCfg.kelas,
+                      mapelSesiTerkunci
+                    );
+                    const kkmKelas = ambilKkmTerintegrasi(
+                      tingkatSesiTerkunci,
+                      kategoriSesiTerkunci,
+                      ruangCfg.kelas,
+                      mapelSesiTerkunci
+                    );
+                    return (
+                      <div key={ruang} className="bg-white border rounded-lg px-3 py-2 flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-stone-800">{ruangCfg.kelas}</div>
+                          <div className="text-[10px] text-stone-500">{ruang} • PIN {ruangCfg.pin}</div>
+                        </div>
+                        <span className="px-2 py-1 rounded bg-emerald-100 text-emerald-900 font-bold">
+                          KKM {kkmKelas}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+        <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
                 <div className="grid md:grid-cols-4 gap-3"><div><label className="font-bold">Bobot PG (%)</label><input type="number" value={cfg.bobot_pg} onChange={(e) => setCfg({ ...cfg, bobot_pg: Number(e.target.value), bobot_essai: 100 - Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label className="font-bold">Bobot Essai (%)</label><input type="number" value={cfg.bobot_essai} onChange={(e) => setCfg({ ...cfg, bobot_essai: Number(e.target.value), bobot_pg: 100 - Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label className="font-bold">KKM</label><input type="number" value={cfg.kkm} onChange={(e) => setCfg({ ...cfg, kkm: Number(e.target.value) })} className="w-full border p-2 rounded" /></div><div><label className="font-bold">Tampil Nilai?</label><select value={cfg.tampil_nilai_langsung ? "1" : "0"} onChange={(e) => setCfg({ ...cfg, tampil_nilai_langsung: e.target.value === "1" })} className="w-full border p-2 rounded"><option value="1">Ya</option><option value="0">Tidak</option></select></div></div>
                 <button onClick={simpanPengaturanPusat} className="px-4 py-2 bg-emerald-800 text-white font-bold rounded">Simpan Penilaian</button>
+              </div>
               </div>
             )}
             {adminTab === 3 && (

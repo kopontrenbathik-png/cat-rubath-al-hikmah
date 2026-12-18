@@ -588,11 +588,7 @@ ${label}`)) return;
               <div className="flex gap-2 border-b pb-3 overflow-x-auto">{infoList.map((inf, idx) => (<button key={inf.id} onClick={() => setActiveInfoIdx(idx)} className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${activeInfoIdx === idx ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>{inf.judul_fitur}</button>))}</div>
               {infoList[activeInfoIdx] && (<div><h3 className="text-base font-bold text-emerald-950 mb-1">{infoList[activeInfoIdx].judul_fitur}</h3><div className="text-sm whitespace-pre-line bg-stone-50 p-3.5 rounded-lg border">{infoList[activeInfoIdx].isi_fitur}</div></div>)}
               <div>
-                <h4 className="text-xs font-bold uppercase text-stone-500 mb-2"><label className="flex items-center gap-2 text-xs font-bold text-emerald-950 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg cursor-pointer">
-                  <input type="checkbox" checked={acakSoalAktif} onChange={(e) => setAcakSoalAktif(e.target.checked)} />
-                  Acak Nomor Soal Antar Santri (Seed per No. Ujian & Mapel)
-                </label>
-                Jadwal Ujian Aktif Serentak Hari Ini:</h4>
+                <h4 className="text-xs font-bold uppercase text-stone-500 mb-2">Jadwal Ujian Aktif Serentak Hari Ini:</h4>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   {sesiList.map((s) => (
                     <div key={s.id} className="p-2.5 rounded border bg-emerald-50/60 flex justify-between items-center">
@@ -758,6 +754,15 @@ ${label}`)) return;
             )}
             {adminTab === 4 && (
               <div className="bg-white p-5 rounded-xl shadow border space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 p-3 rounded-lg">
+                  <label className="flex items-center gap-2 text-xs font-bold text-emerald-950 cursor-pointer">
+                    <input type="checkbox" checked={acakSoalAktif} onChange={(e) => setAcakSoalAktif(e.target.checked)} />
+                    Acak Nomor Soal Antar Santri (Seed per No. Ujian & Mapel)
+                  </label>
+                  <span className="text-[11px] text-emerald-800">
+                    Status saat ini: <b>{acakSoalAktif ? "AKTIF (Urutan beda tiap santri)" : "NONAKTIF (Urutan bank soal)"}</b>
+                  </span>
+                </div>
                 <h3 className="font-bold text-sm text-emerald-950 border-b pb-2">Pengaturan Sesi Ujian Serentak per Tingkatan</h3>
                 <div className="my-3 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-bold text-emerald-950">Tambah Mata Pelajaran Dinamis:</span>

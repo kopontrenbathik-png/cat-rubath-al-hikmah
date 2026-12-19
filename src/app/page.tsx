@@ -976,6 +976,7 @@ export default function CatRubathAlHikmahPro() {
 
       const payload = items.map((s) => ({
         tingkatan: s.tingkatan || uploadTingkat || "Ulya",
+        kategori: uploadKategori || "Ujian Formal Pondok Pesantren",
         mapel: s.mapel,
         tipe: s.tipe,
         pertanyaan: s.pertanyaan,

@@ -5,6 +5,7 @@ import React, { useState, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
 import { supabase } from "@/lib/supabase";
+import { parseKunciCsv, gabungkanSoalDanKunci } from "@/lib/paketSoal2File";
 
 export default function CatRubathAlHikmahPro() {
   const [view, setView] = useState<"portal" | "psikotes" | "ujian" | "hasil" | "login_staff" | "admin" | "guru">("portal");
@@ -875,11 +876,134 @@ export default function CatRubathAlHikmahPro() {
       });
       if (current) parsed.push(current);
       if (parsed.length === 0) alert("Format tidak terbaca.");
-      else { const tanpaKunci = parsed.filter((x) => !x.kunci || (x.tipe === "PG" && !/^[A-D]$/i.test(x.kunci.trim().charAt(0))));
-        if (tanpaKunci.length > 0) { alert(`UPLOAD DITOLAK: Terdapat ${tanpaKunci.length} soal yang belum memiliki Kunci Jawaban valid (PG wajib A/B/C/D, Essai wajib ada kata kunci). Periksa kembali file Word Anda.`); return; }
+      const rawGabungan = doc.body.textContent || "";
+
+      const kunciPgMap = new Map<number, string>();
+      for (const m of rawGabungan.matchAll(/(?:PG_KUNCI|KUNCI_PG)\s*:\s*([^\n]+)/gi)) {
+        for (const pair of m[1].split(/[|,]/)) {
+          const hit = pair.trim().match(/^(\d+)\s*[:=]\s*([A-Da-d])$/);
+          if (hit) kunciPgMap.set(Number(hit[1]), hit[2].toUpperCase());
+        }
+      }
+
+      const kunciEsaiMap = new Map<number, string[]>();
+      for (const m of rawGabungan.matchAll(/ESAI_(\d+)\s*:\s*[^\n]*(?:kata_kunci|poin_kunci)\s*=\s*([^|\n]+)/gi)) {
+        const no = Number(m[1]);
+        const kw = m[2].split(/[;|]/).map((s) => s.trim()).filter(Boolean);
+        if (kw.length > 0) kunciEsaiMap.set(no, kw);
+      }
+
+      parsed.forEach((x: any, i: number) => {
+        const no = Number(x?.nomor) || i + 1;
+        if (x?.tipe === "PG") {
+          const kandidat = String(x?.kunci || kunciPgMap.get(no) || "").trim().charAt(0).toUpperCase();
+          if (/^[A-D]$/.test(kandidat)) x.kunci = kandidat;
+        } else {
+          const kwExisting = Array.isArray(x?.kata_kunci) ? x.kata_kunci.filter(Boolean) : [];
+          const kwMap = kunciEsaiMap.get(no) || [];
+          const kwKunci = typeof x?.kunci === "string" && x.kunci.trim() ? [x.kunci.trim()] : [];
+          const finalKw = kwExisting.length > 0 ? kwExisting : kwMap.length > 0 ? kwMap : kwKunci;
+          if (finalKw.length > 0) {
+            x.kata_kunci = finalKw;
+            if (!x.kunci) x.kunci = finalKw.join("; ");
+          }
+        }
+      });
+
+      const tanpaKunci = parsed.filter((x: any, i: number) => {
+        const no = Number(x?.nomor) || i + 1;
+        if (x?.tipe === "PG") {
+          return !/^[A-D]$/i.test(String(x?.kunci || "").trim().charAt(0));
+        }
+        const kw = Array.isArray(x?.kata_kunci) ? x.kata_kunci.filter(Boolean) : [];
+        return kw.length === 0 && !String(x?.kunci || "").trim();
+      });
+      if (tanpaKunci.length > 0) {
+        const rincian = tanpaKunci.map((x: any, i: number) => `${x?.tipe || "SOAL"} #${x?.nomor || i + 1}`).join(", ");
+        alert(
+          `UPLOAD DITOLAK: ${tanpaKunci.length} soal belum memiliki Kunci Jawaban valid (${rincian}). Periksa kembali file Word Anda.`
+        );
+        return;
+      }
         parsed.forEach((x) => { if (x.tipe === "PG") x.kunci = x.kunci.trim().charAt(0).toUpperCase(); });
-        const { error } = await supabase.from("soal_ujian").insert(parsed); if (error) alert(error.message); else { alert(`Berhasil mengunggah ${parsed.length} soal (${targetTingkat} - ${targetMapel})!`); loadAll(); } }
+        const { error } = await supabase.from("soal_ujian").insert(parsed); if (error) alert(error.message); else { alert(`Berhasil mengunggah ${parsed.length} soal (${targetTingkat} - ${targetMapel})!`); loadAll(); }
     } finally { setLoading(false); e.target.value = ""; }
+  };
+
+  const [fileDocxSoal, setFileDocxSoal] = useState<File | null>(null);
+  const [fileCsvKunci, setFileCsvKunci] = useState<File | null>(null);
+  const [sedangImpor2File, setSedangImpor2File] = useState(false);
+
+  const handleImportPaket2File = async () => {
+    if (!uploadMapel?.trim()) {
+      alert("Isi nama Mapel tujuan terlebih dahulu agar soal tidak salah masuk!");
+      return;
+    }
+    if (!fileDocxSoal || !fileCsvKunci) {
+      alert("Pilih kedua file dulu: file soal (.docx) dan file kunci (.csv).");
+      return;
+    }
+    const ok = window.confirm(
+      `Konfirmasi Impor Paket 2 File:\n• Tingkatan: ${uploadTingkat || "-"}\n• Paket/Kategori: ${uploadKategori || "-"}\n• Mapel: ${uploadMapel || "-"}\n• File Soal: ${fileDocxSoal.name}\n• File Kunci: ${fileCsvKunci.name}`
+    );
+    if (!ok) return;
+
+    setSedangImpor2File(true);
+    try {
+      const teksCsv = await fileCsvKunci.text();
+      const kunciMap = parseKunciCsv(teksCsv);
+      const buf = await fileDocxSoal.arrayBuffer();
+      const { value: rawDocxText } = await mammoth.extractRawText({ arrayBuffer: buf });
+
+      const { items, bermasalah } = gabungkanSoalDanKunci(rawDocxText, kunciMap, {
+        tingkatan: uploadTingkat || "Ulya",
+        kelas: uploadKategori || "",
+        mapel: uploadMapel.trim(),
+        ruang_ujian: "",
+      });
+
+      if (bermasalah.length > 0) {
+        alert(
+          `UPLOAD DITOLAK: Ditemukan ${bermasalah.length} masalah:\n- ` +
+            bermasalah.slice(0, 10).join("\n- ")
+        );
+        return;
+      }
+      if (items.length === 0) {
+        alert("Tidak ada soal yang terbaca dari file .docx.");
+        return;
+      }
+
+      const payload = items.map((s) => ({
+        tingkatan: s.tingkatan || uploadTingkat || "Ulya",
+        mapel: s.mapel,
+        tipe: s.tipe,
+        pertanyaan: s.pertanyaan,
+        opsi_a: s.opsi_a,
+        opsi_b: s.opsi_b,
+        opsi_c: s.opsi_c,
+        opsi_d: s.opsi_d,
+        kunci: s.kunci,
+        kata_kunci: s.kata_kunci,
+        bobot: s.bobot,
+        is_selected: true,
+      }));
+
+      const { error } = await supabase.from("soal_ujian").insert(payload);
+      if (error) {
+        alert("Gagal simpan ke Supabase: " + error.message);
+        return;
+      }
+
+      alert(`Berhasil mengimpor ${payload.length} soal (${uploadTingkat} - ${uploadMapel})!`);
+      setFileDocxSoal(null);
+      setFileCsvKunci(null);
+      loadAll();
+    } catch (err) {
+      alert("Gagal memproses 2 file: " + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setSedangImpor2File(false);
+    }
   };
 
   const simpanPengaturanPusat = async () => { await supabase.from("pengaturan_pusat").update(cfg).eq("id", 1); alert("Pengaturan disimpan!"); loadAll(); };
@@ -1224,6 +1348,37 @@ ${label}`)) return;
                       {!uploadMapel?.trim() && <p className="text-red-700 font-bold mt-1">Peringatan: Isi nama Mapel tujuan terlebih dahulu sebelum memilih file .docx!</p>}
                     </div>
                     <input type="file" accept=".docx" onClick={(e) => { if (!uploadMapel?.trim()) { e.preventDefault(); alert("Isi nama Mapel tujuan terlebih dahulu agar soal tidak salah masuk!"); } }} onChange={(e) => { const ok = window.confirm(`Konfirmasi Unggah Soal:\n• Tingkatan: ${uploadTingkat || "-"}\n• Paket/Kategori: ${uploadKategori || "-"}\n• Mapel: ${uploadMapel || "-"}\nPastikan file .docx sesuai dengan target di atas agar soal tidak tercampur.`); if (!ok) { e.target.value = ""; return; } handleUploadWord(e, uploadTingkat, uploadKategori, uploadMapel, operatorAktif?.nama_operator || "Admin"); }} />
+                    <div className="mt-3 p-3 rounded-lg border border-dashed border-emerald-500 bg-emerald-50/60 space-y-2 text-xs">
+                      <p className="font-bold text-emerald-950">Atau Impor Paket 2 File (.docx Soal + .csv Kunci)</p>
+                      <div className="grid gap-2 md:grid-cols-2">
+                        <label className="block">
+                          <span className="font-semibold block mb-1">1. File Soal (.docx)</span>
+                          <input
+                            type="file"
+                            accept=".docx"
+                            onChange={(e) => setFileDocxSoal(e.target.files?.[0] ?? null)}
+                            className="w-full rounded border bg-white p-1.5"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="font-semibold block mb-1">2. File Kunci (.csv)</span>
+                          <input
+                            type="file"
+                            accept=".csv"
+                            onChange={(e) => setFileCsvKunci(e.target.files?.[0] ?? null)}
+                            className="w-full rounded border bg-white p-1.5"
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleImportPaket2File}
+                        disabled={sedangImpor2File || !fileDocxSoal || !fileCsvKunci}
+                        className="px-3 py-1.5 rounded bg-emerald-800 text-white font-bold disabled:opacity-50"
+                      >
+                        {sedangImpor2File ? "Memproses..." : "Gabungkan & Simpan 2 File"}
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-stone-50 border rounded-lg px-3 py-2 mb-2 text-xs">

@@ -426,8 +426,12 @@ export default function CatRubathAlHikmahPro() {
     const intervalPantau = setInterval(() => kirimTelemetri("UJIAN"), 12000);
 
     let sudahTerkunci = false;
+    let hitungKeluar = 0;
     const tangkapCurang = () => {
       if (document.hidden && !sudahTerkunci) {
+        hitungKeluar += 1;
+        setPelanggaranCheat(hitungKeluar);
+        if (hitungKeluar < 3) return;
         sudahTerkunci = true;
         setPelanggaranCheat(1);
         const noPeserta = String(pesertaAktif?.nomor_ujian || "").trim();
@@ -706,7 +710,7 @@ export default function CatRubathAlHikmahPro() {
   const formatSoalRapi = (teks: string) => teks.replace(/^KUNCI(\s+JAWABAN)?\s*[:=-].*$/gim, "").replace(/([^\n])\s*([a-e]\.\s+[A-Z0-9])/g, "$1\n   $2").trim();
   const handleLoginPeserta = async () => {
     if (!noUjian || !pinPeserta || !pinRuangInput) return alert("Lengkapi Nomor Ujian, PIN Peserta, dan PIN Ruang!");
-    const { data: peserta } = await supabase.from("peserta_ujian").select("*").eq("nomor_ujian", noUjian.trim()).eq("pin_peserta", pinPeserta.trim()).single();
+    const { data: peserta } = await supabase.from("peserta_ujian").select("*").ilike("nomor_ujian", noUjian.trim()).eq("pin_peserta", pinPeserta.trim()).maybeSingle();
     if (!peserta) return alert("Nomor Ujian atau PIN Peserta tidak terdaftar!");
     const infoBlokir = terkunciCurangMap[peserta.nomor_ujian];
     if (infoBlokir) {
@@ -732,25 +736,35 @@ export default function CatRubathAlHikmahPro() {
 
   const selesaikanUjian = async (otomatis = false) => {
     if (!otomatis && !confirm("Yakin ingin mengakhiri ujian dan mengirim jawaban?")) return;
-    const soalPG = examQuestions.filter((q) => q.tipe === "PG");
-    const soalEssai = examQuestions.filter((q) => q.tipe === "ESSAY");
+    const soalPG = examQuestions.filter((q) => String(q.tipe || "").toUpperCase() === "PG");
+    const soalEssai = examQuestions.filter((q) => ["ESAI", "ESSAY"].includes(String(q.tipe || "").toUpperCase()));
     let benarPG = 0;
-    soalPG.forEach((q) => { if ((answers[q.id] || "").trim().toUpperCase() === q.kunci.trim().toUpperCase()) benarPG += 1; });
+    soalPG.forEach((q) => {
+      const jwbPg = String(answers[q.id] || "").trim().charAt(0).toUpperCase();
+      const kncPg = String(q.kunci || "").trim().charAt(0).toUpperCase();
+      if (jwbPg && kncPg && jwbPg === kncPg) benarPG += 1;
+    });
     let rasioEssaiTotal = 0; const detailEssai: any[] = [];
     soalEssai.forEach((q) => {
-      const jwb = (answers[q.id] || "").trim().toLowerCase();
-      const subKunci = q.kunci.split("|").map((s: string) => s.trim()).filter(Boolean);
+      const jwb = String(answers[q.id] || "").trim().toLowerCase();
+      const kwArray = Array.isArray(q.kata_kunci) ? q.kata_kunci.map((k: any) => String(k || "").trim().toLowerCase()).filter(Boolean) : [];
+      const kunciStr = String(q.kunci || "");
       let skorItem = 0;
-      if (subKunci.length > 1) {
-        let cocokSub = 0;
-        subKunci.forEach((sk: string) => { if (sk.toLowerCase().split(",").some((k) => jwb.includes(k.trim()))) cocokSub += 1; });
-        skorItem = cocokSub / subKunci.length;
+      if (kwArray.length > 0) {
+        skorItem = kwArray.filter((k: string) => jwb.includes(k)).length / kwArray.length;
       } else {
-        const kata = q.kunci.toLowerCase().split(",").map((k: string) => k.trim()).filter(Boolean);
-        skorItem = kata.length > 0 ? kata.filter((k: string) => jwb.includes(k)).length / kata.length : 0;
+        const subKunci = kunciStr.split("|").map((s: string) => s.trim()).filter(Boolean);
+        if (subKunci.length > 1) {
+          let cocokSub = 0;
+          subKunci.forEach((sk: string) => { if (sk.toLowerCase().split(/[;,]/).some((k) => k.trim() && jwb.includes(k.trim()))) cocokSub += 1; });
+          skorItem = cocokSub / subKunci.length;
+        } else {
+          const kata = kunciStr.toLowerCase().split(/[;,]/).map((k: string) => k.trim()).filter(Boolean);
+          skorItem = kata.length > 0 ? kata.filter((k: string) => jwb.includes(k)).length / kata.length : 0;
+        }
       }
       rasioEssaiTotal += skorItem;
-      detailEssai.push({ id: q.id, pertanyaan: q.pertanyaan, jawaban_santri: answers[q.id] || "(Kosong)", kunci: q.kunci, rasio: skorItem });
+      detailEssai.push({ id: q.id, pertanyaan: q.pertanyaan, jawaban_santri: answers[q.id] || "(Kosong)", kunci: kwArray.length > 0 ? kwArray.join("; ") : kunciStr, rasio: skorItem });
     });
     let nilaiPG = 0, nilaiEssai = 0;
     if (soalPG.length > 0 && soalEssai.length === 0) nilaiPG = (benarPG / soalPG.length) * 100;
